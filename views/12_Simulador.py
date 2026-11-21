@@ -207,38 +207,56 @@ s2.caption(
 _fecha_saldo = settings.get("caja_saldo_inicial_fecha")
 with s2.expander("✏️ Corregir caja"):
     st.caption(
-        "Pon lo que de verdad tenías al cierre de un día (lo normal: ayer). Desde ahí la app suma las ventas y resta "
-        "los pagos que registres, sola, día a día. Corrígela solo si se desfasa (por ejemplo, al cuadrar con el banco)."
+        "Pon tu saldo de **ahora**, con todo lo de hoy ya registrado (ventas y pagos). Desde ahí la app suma las "
+        "ventas y resta los pagos que registres después, sola, día a día. Corrígela solo si se desfasa (por ejemplo, "
+        "al cuadrar con el banco)."
         + (f" Último punto de partida (caja real): {utils.money(settings.get('caja_saldo_inicial') or 0)} al cierre del "
            f"{utils.fmt_long(_fecha_saldo)}." if _fecha_saldo else "")
     )
-    with st.form("sim_corregir_caja", border=False):
-        _cc_fecha = st.date_input("Al cierre del día", value=date.fromisoformat(utils.add_days(today, -1)),
-                                  max_value=date.fromisoformat(today), key="sim_cc_fecha")
-        _cc_banco = st.number_input("Efectivo + bancos (S/)", min_value=0.0, step=1000.0, format="%.2f",
-                                    key="sim_cc_banco")
-        _cc_bcp = st.number_input("Deuda con agentes BCP (S/)", min_value=0.0, step=1000.0, format="%.2f",
-                                  key="sim_cc_bcp", help="Lo que debes a los agentes BCP ese día: no es plata tuya.")
-        _cc_cred = st.checkbox(
-            f"El crédito ({utils.money(credito)}) ya está en el banco", value=True, key="sim_cc_cred",
-            help="Se guarda tu caja REAL completa (la que ves en Presupuesto y en el día a día). Si el crédito ya "
-                 "entró, el plan lo descuenta solo, porque lo suma aparte en 'Monto del crédito'.",
+    # Sin st.form a propósito: así la vista previa de abajo cambia al mover la fecha o el monto.
+    _cc_fecha = st.date_input(
+        "Saldo al cierre del día", value=date.fromisoformat(today), max_value=date.fromisoformat(today),
+        key="sim_cc_fecha",
+        help="Hoy, si el saldo ya incluye lo de hoy. Si es el saldo de un día anterior, pon ese día: la app suma y "
+             "resta lo que registraste después.",
+    )
+    _cc_banco = st.number_input("Efectivo + bancos (S/)", min_value=0.0, step=1000.0, format="%.2f",
+                                key="sim_cc_banco")
+    _cc_bcp = st.number_input("Deuda con agentes BCP (S/)", min_value=0.0, step=1000.0, format="%.2f",
+                              key="sim_cc_bcp", help="Lo que debes a los agentes BCP ese día: no es plata tuya.")
+    _cc_cred = st.checkbox(
+        f"El crédito ({utils.money(credito)}) ya está en el banco", value=True, key="sim_cc_cred",
+        help="Se guarda tu caja REAL completa (la que ves en Presupuesto y en el día a día). Si el crédito ya "
+             "entró, el plan lo descuenta solo, porque lo suma aparte en 'Monto del crédito'.",
+    )
+    # Vista previa: lo registrado DESPUÉS de esa fecha se suma/resta al saldo que pones.
+    _mov = utils.compute_cash_balance(invoices, letras, expenses, incomes, saldo_inicial=0.0,
+                                      saldo_inicial_fecha=_cc_fecha.isoformat(), fixed_receipts=fixed_receipts)
+    _cc_saldo = utils.round2(_cc_banco - _cc_bcp)
+    _cc_hoy = utils.dsum([_cc_saldo, _mov["saldo_actual"]])
+    if _cc_fecha.isoformat() < today and _mov["saldo_actual"]:
+        st.info(
+            f"Después del {utils.fmt_long(_cc_fecha.isoformat())} hay registrado **{utils.money(_mov['saldo_actual'])}** "
+            f"(ventas menos pagos). Tu caja de hoy quedaría en **{utils.money(_cc_hoy)}**. Si tu saldo ya tiene esos "
+            "pagos descontados, pon la fecha de hoy para no contarlos dos veces."
         )
-        if st.form_submit_button("Guardar caja", type="primary", width="stretch"):
-            _saldo = utils.round2(_cc_banco - _cc_bcp)
-            try:
-                db.save_settings({"caja_saldo_inicial": _saldo, "caja_saldo_inicial_fecha": _cc_fecha.isoformat(),
-                                  "caja_credito_incluido": utils.round2(credito) if _cc_cred else 0.0})
-            except Exception:
-                # Sin la migración de caja real/plan: se guarda como antes (ya sin el crédito).
-                _saldo = utils.round2(_saldo - (credito if _cc_cred else 0.0))
-                db.save_settings({"caja_saldo_inicial": _saldo, "caja_saldo_inicial_fecha": _cc_fecha.isoformat()})
-            st.session_state["sim_caja_corregida"] = True
-            st.session_state["sim_msg"] = (
-                f"Caja real corregida: {utils.money(_saldo)} al cierre del {utils.fmt_long(_cc_fecha.isoformat())}. "
-                "Desde ahí se actualiza sola con lo que registres."
-            )
-            st.rerun()
+    elif _cc_banco:
+        st.caption(f"Tu caja real de hoy quedaría en **{utils.money(_cc_hoy)}**.")
+    if st.button("Guardar caja", type="primary", width="stretch", key="sim_cc_guardar"):
+        _saldo = _cc_saldo
+        try:
+            db.save_settings({"caja_saldo_inicial": _saldo, "caja_saldo_inicial_fecha": _cc_fecha.isoformat(),
+                              "caja_credito_incluido": utils.round2(credito) if _cc_cred else 0.0})
+        except Exception:
+            # Sin la migración de caja real/plan: se guarda como antes (ya sin el crédito).
+            _saldo = utils.round2(_saldo - (credito if _cc_cred else 0.0))
+            db.save_settings({"caja_saldo_inicial": _saldo, "caja_saldo_inicial_fecha": _cc_fecha.isoformat()})
+        st.session_state["sim_caja_corregida"] = True
+        st.session_state["sim_msg"] = (
+            f"Caja real corregida: {utils.money(_saldo)} al cierre del {utils.fmt_long(_cc_fecha.isoformat())}. "
+            "Desde ahí se actualiza sola con lo que registres."
+        )
+        st.rerun()
 s3.caption(
     f"Según la app: {utils.money(venta_dia_app)} · "
     + (f"promedio de {utils.MONTHS_ES[int(today[5:7]) - 1]} ({_dias_venta} días registrados)" if _base_venta == "mes"
