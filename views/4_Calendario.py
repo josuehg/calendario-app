@@ -170,7 +170,10 @@ def _marcas_html(marcas):
     limites = sum(1 for tipo, _ in marcas if tipo == "limite")
     partes = []
     if vencen:
-        partes.append("1 letra vence" if vencen == 1 else f"{vencen} letras vencen")
+        # En rojo y negrita: que salte a la vista el día en que vence una letra.
+        partes.append(
+            "<b style='color:#c62828'>" + ("1 letra vence" if vencen == 1 else f"{vencen} letras vencen") + "</b>"
+        )
     if limites:
         partes.append("1 límite de pago" if limites == 1 else f"{limites} límites de pago")
     iconos = "".join(
