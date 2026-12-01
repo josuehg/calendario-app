@@ -114,3 +114,19 @@ def test_marca_respeta_filtro_de_tipo(run_view, db):
             break
     text = " ".join(str(m.value) for m in at.markdown)
     assert "letra vence" not in text and "límite de pago" not in text
+
+
+def test_cajas_del_mismo_alto_segun_el_dia_mas_cargado(run_view, db):
+    """Todas las cajas del mes miden lo mismo: el alto del día más cargado."""
+    import re
+    from datetime import date
+    hoy = date.today()
+    db.create_invoice({"vendor": "Lab", "invoice_number": "F1", "branch": "Sucursal 1", "amount": 100.0,
+                       "issue_date": hoy.isoformat(), "due_date": hoy.isoformat(), "doc_type": "credito",
+                       "status": "pendiente"})
+    at = run_view("views/4_Calendario.py", role="admin")
+    assert not at.exception
+    altos = {int(h) for md in at.markdown for h in re.findall(r"height:(\d+)px;overflow-y:auto", md.value)}
+    assert len(altos) == 1
+    con_pagos = altos.pop()
+    assert con_pagos > 70

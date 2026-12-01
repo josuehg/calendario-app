@@ -285,10 +285,27 @@ if vista == "📅 Mes":
     for i, d in enumerate(DOW_ES):
         dow_cols[i].markdown(f"<div style='text-align:center;font-size:12px;color:#5d6b74;font-weight:600'>{d}</div>", unsafe_allow_html=True)
 
-    # Todas las cajas del mismo tamaño, tengan o no datos (si un día trae más
-    # líneas de las que caben, se desplaza dentro de su caja).
+    # Todas las cajas del mes con el mismo alto: el del día más cargado de ESTE
+    # mes. En la vista normal quedan compactas; si se activan ventas o pagados,
+    # crecen todas juntas. Alto aproximado por línea (px), según su letra.
+    def _alto_dia(ds):
+        alto = 14 + 17  # padding + borde, y el número del día
+        if by_date.get(ds):
+            alto += 18 + 15  # monto y "N pago(s)"
+        if ventana_marcas.get(ds):
+            alto += 18  # 🧾 letra vence / ⏰ límite de pago
+        alto += 15 * len(ingresos_por_fecha.get(ds, []))
+        alto += 28 * len(recibidos_por_fecha.get(ds, []))  # texto largo: suele ocupar 2 líneas
+        if ds in ventas_por_fecha:
+            alto += 15
+        if paid_by_date.get(ds):
+            alto += 15
+        return alto
+
+    _dias_mes = [f"{y:04d}-{m:02d}-{d:02d}" for w in weeks for d in w if d]
+    _alto = max([70] + [_alto_dia(ds) for ds in _dias_mes]) + 4  # +4 de holgura
     _CAJA = ("background:#fff;border-radius:8px;padding:6px;box-sizing:border-box;"
-             "height:104px;overflow-y:auto")
+             f"height:{_alto}px;overflow-y:auto")
     _ALTO_BOTON = "2.5rem"
     for week in weeks:
         cols = st.columns(7)
