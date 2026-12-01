@@ -285,6 +285,28 @@ if vista == "📅 Mes":
     for i, d in enumerate(DOW_ES):
         dow_cols[i].markdown(f"<div style='text-align:center;font-size:12px;color:#5d6b74;font-weight:600'>{d}</div>", unsafe_allow_html=True)
 
+    # Todas las cajas del mes con el mismo alto: el del día más cargado de ESTE
+    # mes. En la vista normal quedan compactas; si se activan ventas o pagados,
+    # crecen todas juntas. Alto aproximado por línea (px), según su letra.
+    def _alto_dia(ds):
+        alto = 14 + 17  # padding + borde, y el número del día
+        if by_date.get(ds):
+            alto += 18 + 15  # monto y "N pago(s)"
+        if ventana_marcas.get(ds):
+            alto += 18  # 🧾 letra vence / ⏰ límite de pago
+        alto += 15 * len(ingresos_por_fecha.get(ds, []))
+        alto += 28 * len(recibidos_por_fecha.get(ds, []))  # texto largo: suele ocupar 2 líneas
+        if ds in ventas_por_fecha:
+            alto += 15
+        if paid_by_date.get(ds):
+            alto += 15
+        return alto
+
+    _dias_mes = [f"{y:04d}-{m:02d}-{d:02d}" for w in weeks for d in w if d]
+    _alto = max([70] + [_alto_dia(ds) for ds in _dias_mes]) + 4  # +4 de holgura
+    _CAJA = ("background:#fff;border-radius:8px;padding:6px;box-sizing:border-box;"
+             f"height:{_alto}px;overflow-y:auto")
+    _ALTO_BOTON = "2.5rem"
     for week in weeks:
         cols = st.columns(7)
         for i, day in enumerate(week):
@@ -305,7 +327,7 @@ if vista == "📅 Mes":
                 ) if paid_info else ""
                 if info:
                     st.markdown(
-                        f"<div style='background:#fff;border:{border};border-radius:8px;padding:6px;min-height:70px'>"
+                        f"<div style='{_CAJA};border:{border}'>"
                         f"<div style='font-size:12px;color:#5d6b74'>{day}</div>"
                         f"<div style='font-family:monospace;font-size:12.5px;font-weight:600;color:{_day_color(ds)}'>{utils.money(info['amount'])}</div>"
                         f"<div style='font-size:11px;color:#5d6b74'>{info['count']} pago(s)</div>"
@@ -316,15 +338,17 @@ if vista == "📅 Mes":
                         st.rerun()
                 elif paid_info:
                     st.markdown(
-                        f"<div style='background:#fff;border:{border};border-radius:8px;padding:6px;min-height:70px'>"
+                        f"<div style='{_CAJA};border:{border}'>"
                         f"<div style='font-size:12px;color:#5d6b74'>{day}</div>{marcas_html}{paid_html}</div>", unsafe_allow_html=True)
                     if st.button("👁", key=f"day_{ds}"):
                         st.session_state["_cal_day"] = ds
                         st.rerun()
                 else:
                     st.markdown(
-                        f"<div style='background:#fff;border:{border};border-radius:8px;padding:6px;min-height:70px'>"
+                        f"<div style='{_CAJA};border:{border}'>"
                         f"<div style='font-size:12px;color:#5d6b74'>{day}</div>{marcas_html}</div>", unsafe_allow_html=True)
+                    # Mismo alto que el botón 👁 de los otros días: así todas las filas quedan parejas.
+                    st.markdown(f"<div style='height:{_ALTO_BOTON}'></div>", unsafe_allow_html=True)
 
     st.divider()
     _leyenda = "🔴 Vencido &nbsp;&nbsp; 🟠 Próximos 7 días &nbsp;&nbsp; ⚫ Más adelante"
