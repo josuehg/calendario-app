@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="48" viewBox="0 0 240 48">
+  <rect x="2" y="4" width="40" height="40" rx="10" fill="#0b5d68"/>
+  <path d="M17 13h10v8h8v10h-8v8H17v-8H9V21h8z" fill="#ffffff"/>
+  <text x="52" y="32" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#0b5d68">Farma<tspan fill="#1b242b">Control</tspan></text>
+</svg>
