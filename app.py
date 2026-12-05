@@ -74,6 +74,9 @@ elif auth["role"] == "admin":
             st.Page("views/12_Simulador.py", title="Simulador", icon=":material/trending_up:"),
             st.Page("views/11_Estado_Egresos.py", title="Estado de Egresos", icon=":material/summarize:"),
         ],
+        "Sucursales": [
+            st.Page("views/18_Bandeja.py", title="Reclamos y notificaciones", icon=":material/gavel:"),
+        ],
         "Equipo y marketing": [
             st.Page("views/15_Campanas.py", title="Campañas", icon=":material/campaign:"),
             st.Page("views/16_Capacitaciones.py", title="Capacitaciones", icon=":material/school:"),

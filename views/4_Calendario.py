@@ -1,5 +1,7 @@
 import calendar as cal
 import html
+
+import bandeja
 from datetime import date
 import streamlit as st
 import db
@@ -131,6 +133,22 @@ if mostrar_ventas:
         recibidos_por_fecha.setdefault(_r["date"], []).append(_r)
     for _v in incomes:
         ventas_por_fecha.setdefault(_v["date"], []).append(_v)
+
+
+# Plazos de respuesta de la bandeja de reclamos (si está conectada). Si no se
+# puede leer, el Calendario sale igual, sin esas marcas.
+_bdj = bandeja.cargar_seguro()
+reclamos_por_fecha = bandeja.plazos_por_fecha(_bdj["records"]) if _bdj else {}
+
+
+def _reclamos_html(ds):
+    regs = reclamos_por_fecha.get(ds)
+    if not regs:
+        return ""
+    detalle = " · ".join(
+        f"{r.get('sucursal_nombre') or '—'}: {bandeja.tipo_corto(r)} ({r.get('institucion') or '—'})" for r in regs)
+    return (f"<div style='font-size:10px;color:#6a1b9a;font-weight:700;cursor:help' "
+            f"title='{html.escape(detalle, quote=True)}'>⚖️ {len(regs)} reclamo(s) vence(n)</div>")
 
 
 def _ventas_dia(ds):
@@ -300,6 +318,8 @@ if vista == "📅 Mes":
             alto += 15
         if paid_by_date.get(ds):
             alto += 15
+        if reclamos_por_fecha.get(ds):
+            alto += 15
         return alto
 
     _dias_mes = [f"{y:04d}-{m:02d}-{d:02d}" for w in weeks for d in w if d]
@@ -320,7 +340,7 @@ if vista == "📅 Mes":
                 is_today = ds == today_str
                 border = "2px solid #0b5d68" if is_today else "1px solid #d7dee1"
                 marcas = ventana_marcas.get(ds)
-                marcas_html = (_marcas_html(marcas) if marcas else "") + _ingresos_html(ds)
+                marcas_html = (_marcas_html(marcas) if marcas else "") + _reclamos_html(ds) + _ingresos_html(ds)
                 paid_html = (
                     f"<div style='font-size:10px;color:#2e9e5b'>✅ {len(paid_info)} pagado(s) · "
                     f"{utils.money(utils.dsum(p['amount'] for p in paid_info))}</div>"
@@ -361,6 +381,8 @@ if vista == "📅 Mes":
         _leyenda += " &nbsp;&nbsp;&nbsp; ✅ Ya pagado ese día (tampoco cuenta en el total)"
     if ingresos_por_fecha:
         _leyenda += " &nbsp;&nbsp;&nbsp; 💵 Ingreso fijo esperado (entra plata, no es un pago)"
+    if reclamos_por_fecha:
+        _leyenda += " &nbsp;&nbsp;&nbsp; ⚖️ Vence el plazo para responder un reclamo o notificación (ver «Reclamos y notificaciones»)"
     if mostrar_ventas:
         _leyenda += (
             " &nbsp;&nbsp;&nbsp; 💵✅ Ingreso fijo recibido &nbsp;&nbsp; "
@@ -391,7 +413,8 @@ else:
         paid_info = paid_by_date.get(ds)
         ingresos_dia = ingresos_por_fecha.get(ds)
         recibidos_dia = recibidos_por_fecha.get(ds)
-        if not (info or paid_info or ingresos_dia or recibidos_dia or ds in ventas_por_fecha):
+        reclamos_dia = reclamos_por_fecha.get(ds)
+        if not (info or paid_info or ingresos_dia or recibidos_dia or reclamos_dia or ds in ventas_por_fecha):
             continue
         hubo_algun_dia = True
         dow_label = DOW_ES[date.fromisoformat(ds).weekday()]
@@ -414,6 +437,8 @@ else:
                 st.caption(f"💵 Ingreso esperado: {_i['name']} ~{utils.money(_i['amount'])} (llega entre el {utils.fmt_short(_i['date_from'])} y el {utils.fmt_short(_i['date'])})")
             for _r in recibidos_dia or []:
                 st.caption(f"💵✅ Recibido: {_r['name']} {utils.money(_r['amount'])}")
+            for _rc in reclamos_dia or []:
+                st.caption(f"⚖️ Vence el plazo: {_rc.get('sucursal_nombre') or '—'} · {bandeja.tipo_corto(_rc)} · {_rc.get('institucion') or '—'}")
             if ds in ventas_por_fecha:
                 _tv, _nv = _ventas_dia(ds)
                 st.caption(f"💰 Ventas: {utils.money(_tv)} · {_nv}/{len(branches)} locales")

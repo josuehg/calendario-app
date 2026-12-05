@@ -132,7 +132,7 @@ def test_admin_tiene_el_menu_por_secciones(run_view, monkeypatch):
     at = run_view("app.py", role="admin")
     assert not at.exception, at.exception
     secciones = seen["pages"]
-    assert list(secciones) == ["Inicio", "Compras", "Caja y pagos", "Finanzas", "Equipo y marketing", "Ajustes"]
+    assert list(secciones) == ["Inicio", "Compras", "Caja y pagos", "Finanzas", "Sucursales", "Equipo y marketing", "Ajustes"]
     titulos = [p.title for g in secciones.values() for p in g]
-    assert len(titulos) == len(set(titulos)) == 17
+    assert len(titulos) == len(set(titulos)) == 18
     assert "Ventas e ingresos" in titulos and "Arqueo de pagos" in secciones["Caja y pagos"][3].title
