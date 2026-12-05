@@ -27,6 +27,7 @@
 //   TELEGRAM_WEBHOOK_SECRET                    (secret propio, puesto a mano)
 //   TELEGRAM_CHAT_ID                           (secret propio — a quién mandar el reporte diario)
 //   CRON_SECRET                                (secret propio — protege el disparo del reporte diario)
+//   BANDEJA_SUPABASE_URL, BANDEJA_SUPABASE_KEY (opcionales — bandeja de reclamos, para avisar plazos)
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -870,6 +871,90 @@ async function handleCompras(supabase: any): Promise<string> {
   return (await comprasDelDia(supabase, todayLima())).join("\n");
 }
 
+// ---------- Bandeja de Reclamos y Notificaciones (otro proyecto de Supabase) ----------
+// Solo se LEE, para avisar de los plazos. Secrets opcionales:
+//   BANDEJA_SUPABASE_URL, BANDEJA_SUPABASE_KEY (service_role de la bandeja)
+// Sin ellos, el reporte sale igual, sin esta sección.
+
+const FERIADOS_PE = new Set([
+  "2026-01-01", "2026-04-02", "2026-04-03", "2026-05-01", "2026-06-07", "2026-06-29",
+  "2026-07-23", "2026-07-28", "2026-07-29", "2026-08-06", "2026-08-30", "2026-10-08",
+  "2026-11-01", "2026-12-08", "2026-12-09", "2026-12-25",
+  "2027-01-01", "2027-03-25", "2027-03-26", "2027-05-01", "2027-06-07", "2027-06-29",
+  "2027-07-23", "2027-07-28", "2027-07-29", "2027-08-06", "2027-08-30", "2027-10-08",
+  "2027-11-01", "2027-12-08", "2027-12-09", "2027-12-25",
+]);
+
+const TIPOS_BANDEJA: Record<string, string> = {
+  reclamo_libro: "Reclamo / queja",
+  notificacion: "Notificación",
+  acta_inspeccion: "Acta de inspección",
+  resolucion: "Resolución / multa",
+  carta_oficio: "Carta / oficio",
+  otro: "Otro",
+};
+
+/** Días hábiles (sin fines de semana ni feriados) de hoy a la fecha; negativo si ya pasó. */
+function diasHabilesHasta(fecha: string, today: string): number {
+  if (fecha === today) return 0;
+  const paso = fecha > today ? 1 : -1;
+  let cur = today, n = 0, guarda = 0;
+  while (cur !== fecha && guarda++ < 4000) {
+    cur = addDays(cur, paso);
+    const dow = parseISO(cur).getUTCDay();
+    if (dow !== 0 && dow !== 6 && !FERIADOS_PE.has(cur)) n += paso;
+  }
+  return n;
+}
+
+/** Líneas de reclamos vencidos / por vencer (≤5 días hábiles), sin clasificar e
+ * incidentes sin revisar. [] si no hay nada o la bandeja no está conectada.
+ * Con `siempre`, avisa también cuando no hay nada (para /reclamos). */
+async function reclamosPorVencer(today: string, siempre = false): Promise<string[]> {
+  const url = Deno.env.get("BANDEJA_SUPABASE_URL");
+  const key = Deno.env.get("BANDEJA_SUPABASE_KEY");
+  if (!url || !key) {
+    return siempre ? ["La bandeja de reclamos no está conectada (faltan los secrets BANDEJA_SUPABASE_URL y BANDEJA_SUPABASE_KEY)."] : [];
+  }
+  const sb = createClient(url, key);
+  const [rec, inc] = await Promise.all([
+    sb.from("records").select("tipo,estado,fecha_limite,sucursal_nombre,institucion").neq("estado", "resuelto"),
+    sb.from("incidentes").select("estado,sucursal_nombre,tipo").eq("estado", "pendiente"),
+  ]);
+  if (rec.error) throw rec.error;
+  const docs = (rec.data ?? []) as any[];
+  const incidentes = (inc.error ? [] : inc.data ?? []) as any[];
+
+  const conPlazo = docs
+    .filter((r) => r.tipo && r.fecha_limite)
+    .map((r) => ({ ...r, dias: diasHabilesHasta(String(r.fecha_limite).slice(0, 10), today) }))
+    .filter((r) => r.dias <= 5)
+    .sort((a, b) => a.dias - b.dias);
+  const sinClasificar = docs.filter((r) => !r.tipo && r.estado !== "en_proceso").length;
+
+  if (!conPlazo.length && !sinClasificar && !incidentes.length) {
+    return siempre ? ["⚖️ Reclamos y notificaciones: nada vencido ni por vencer. 🎉"] : [];
+  }
+  const lines = [negrita("⚖️ Reclamos y notificaciones")];
+  for (const r of conPlazo) {
+    const cuando = r.dias < 0 ? `🔴 VENCIDO hace ${-r.dias} día(s) hábil(es)`
+      : r.dias === 0 ? "🔴 vence HOY"
+      : `${r.dias <= 2 ? "🔴" : "🟠"} vence en ${r.dias} día(s) hábil(es) (${fmtLong(String(r.fecha_limite).slice(0, 10))})`;
+    lines.push(`• ${r.sucursal_nombre ?? "—"} · ${TIPOS_BANDEJA[r.tipo] ?? r.tipo} · ${r.institucion ?? "—"}: ${cuando}`);
+  }
+  if (sinClasificar) lines.push(`• ${sinClasificar} documento(s) sin clasificar: fíjales tipo y fecha límite en la bandeja.`);
+  if (incidentes.length) {
+    const porSuc = [...new Set(incidentes.map((i) => i.sucursal_nombre ?? "—"))].join(", ");
+    lines.push(`• ${incidentes.length} incidente(s) sin revisar (${porSuc}).`);
+  }
+  lines.push("Respóndelos en la bandeja; en FarmaRetCtrl: Sucursales → Reclamos y notificaciones.");
+  return lines;
+}
+
+async function handleReclamos(): Promise<string> {
+  return (await reclamosPorVencer(todayLima(), true)).join("\n");
+}
+
 /** El mismo reporte que antes mandaba scripts/telegram_daily_report.py vía
  * GitHub Actions — ahora lo dispara un cron de Supabase (pg_cron) en vez
  * del scheduler gratuito de GitHub Actions, que no garantiza la hora
@@ -931,6 +1016,13 @@ async function buildDailyReportMessage(supabase: any): Promise<{ text: string; i
     lines.push("", ...(await comprasDelDia(supabase, today, events)));
   } catch (err) {
     console.error("Error armando compras del día:", err); // el reporte sale igual
+  }
+
+  try {
+    const reclamos = await reclamosPorVencer(today);
+    if (reclamos.length) lines.push("", ...reclamos);
+  } catch (err) {
+    console.error("Error leyendo la bandeja de reclamos:", err); // el reporte sale igual
   }
 
   return { text: lines.join("\n"), items };
@@ -1393,6 +1485,7 @@ const AYUDA = [
   "/saldo — saldo de caja real y cuánto queda disponible para comprometer",
   "/compras — cuánto queda para comprar este mes y qué plazo (30/60/75/90 días) tiene espacio hoy",
   "/simular <plazo_dias> [monto] — ¿cuánto me alcanza (o me alcanza X) con un proveedor a ese plazo?",
+  "/reclamos — reclamos y notificaciones de las sucursales vencidos o por vencer (bandeja)",
 ].join("\n");
 
 /** Lo que muestra el botón "Menú" de Telegram al lado del cuadro de texto
@@ -1414,6 +1507,7 @@ const MENU_COMANDOS = [
   ["saldo", "Saldo de caja y disponible"],
   ["compras", "Cuánto comprar hoy y a qué plazo"],
   ["simular", "¿Cuánto me alcanza a N días? (ej. /simular 60)"],
+  ["reclamos", "Reclamos y notificaciones por vencer"],
   ["ayuda", "Todos los comandos con su explicación"],
 ].map(([command, description]) => ({ command, description }));
 
@@ -1477,6 +1571,7 @@ async function responderComando(
     }
     case "/saldo": return await handleSaldo(supabase);
     case "/compras": return await handleCompras(supabase);
+    case "/reclamos": return await handleReclamos();
     case "/simular": {
       const argsText = trimmed.split(/\s+/).slice(1).join(" ");
       return await handleSimular(supabase, argsText);
