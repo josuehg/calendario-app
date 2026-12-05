@@ -90,6 +90,13 @@ pull request (`.github/workflows/tests.yml`).
   Subes los reportes (CSV/Excel), confirmas qué columna es fecha/monto/local y listo;
   la diferencia es *real − Odoo* (negativo = faltante). No guarda nada en la
   base: se descarga el resultado en Excel. La lógica está en `arqueo.py`.
+- **Campañas** y **Capacitaciones**: plan anual pensado para Arequipa, reglas
+  mínimas de promociones, checklist, asistencia y notas, bitácora, metas y
+  Excel. Antes del primer uso ejecuta `migracion_2026-12_estrategia.sql` en
+  Supabase. La lógica está en `estrategia.py`.
+  - Acceso: el administrador ve todo; con `MARKETING_PASSWORD` se entra solo a
+    estas dos secciones (sin finanzas); cada sucursal, con su PIN, tiene
+    «Mi agenda» (sin montos) además de registrar documentos.
 - **Configuración**: renombra tus 6 sucursales.
 
 ## Notas

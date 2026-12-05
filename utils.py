@@ -55,15 +55,18 @@ def authenticate():
     - Si coincide con el PIN de administrador (APP_PASSWORD en secrets): acceso total.
     - Si coincide con el PIN de validación (VALIDATOR_PASSWORD en secrets): acceso
       de solo lectura a la pantalla de Validación (uno solo para todas las sucursales).
+    - Si coincide con el PIN de marketing (MARKETING_PASSWORD en secrets): solo
+      Campañas y Capacitaciones, sin nada de finanzas.
     - Si coincide con el PIN de alguna sucursal (tabla branches): acceso limitado
       a esa sucursal, ya identificada — no hace falta elegirla en un menú.
-    Devuelve {"role": "admin" | "validador" | "branch", "branch": str | None}.
+    Devuelve {"role": "admin" | "validador" | "marketing" | "branch", "branch": str | None}.
     """
     if st.session_state.get("auth_role"):
         return {"role": st.session_state["auth_role"], "branch": st.session_state.get("auth_branch")}
 
     admin_pin = _limpiar_pin(secret("APP_PASSWORD"))
     validator_pin = _limpiar_pin(secret("VALIDATOR_PASSWORD"))
+    marketing_pin = _limpiar_pin(secret("MARKETING_PASSWORD"))
 
     st.title("🗓️ Control Compras")
     st.caption("Ingresa tu PIN de acceso.")
@@ -79,6 +82,10 @@ def authenticate():
             st.rerun()
         if validator_pin and pin == validator_pin:
             st.session_state["auth_role"] = "validador"
+            st.session_state["auth_branch"] = None
+            st.rerun()
+        if marketing_pin and pin == marketing_pin:
+            st.session_state["auth_role"] = "marketing"
             st.session_state["auth_branch"] = None
             st.rerun()
         branch = db.find_branch_by_pin(pin)
@@ -98,6 +105,8 @@ def current_actor():
         return st.session_state.get("auth_branch") or "Sucursal"
     if role == "validador":
         return "Validador"
+    if role == "marketing":
+        return "Marketing"
     return "Administrador"
 
 

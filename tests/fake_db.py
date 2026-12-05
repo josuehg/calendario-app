@@ -3,6 +3,7 @@
 Se instala en sys.modules['db'] (ver conftest.py) para que las páginas de
 Streamlit y las utilidades corran en los tests sin Supabase.
 """
+import copy
 import itertools
 from datetime import date, datetime, timezone
 
@@ -35,6 +36,10 @@ class FakeDB:
         self.fixed_incomes = []
         self.fixed_income_receipts = []
         self.sim_scenarios = []
+        self.campaigns = []
+        self.trainings = []
+        self.log_entries = []
+        self.goals = []
         self._seq = itertools.count(1)
 
     def _nid(self, prefix):
@@ -425,3 +430,69 @@ class FakeDB:
 
     def delete_debt(self, debt_id):
         self.debts[:] = [d for d in self.debts if d["id"] != debt_id]
+
+    # ---- estrategia ----
+
+    def list_campaigns(self):
+        return copy.deepcopy(sorted(self.campaigns, key=lambda r: r["start_date"]))
+
+    def create_campaign(self, data):
+        row = {"id": self._nid("campaign"), **copy.deepcopy(data)}
+        self.campaigns.append(row)
+        return row
+
+    def update_campaign(self, row_id, data):
+        for r in self.campaigns:
+            if r["id"] == row_id:
+                r.update(copy.deepcopy(data))
+
+    def delete_campaign(self, row_id):
+        self.campaigns[:] = [r for r in self.campaigns if r["id"] != row_id]
+
+    def list_trainings(self):
+        return copy.deepcopy(sorted(self.trainings, key=lambda r: r["date"]))
+
+    def create_training(self, data):
+        row = {"id": self._nid("training"), **copy.deepcopy(data)}
+        self.trainings.append(row)
+        return row
+
+    def update_training(self, row_id, data):
+        for r in self.trainings:
+            if r["id"] == row_id:
+                r.update(copy.deepcopy(data))
+
+    def delete_training(self, row_id):
+        self.trainings[:] = [r for r in self.trainings if r["id"] != row_id]
+
+    def list_log_entries(self):
+        return copy.deepcopy(sorted(self.log_entries, key=lambda r: r["entry_date"]))
+
+    def create_log_entry(self, data):
+        row = {"id": self._nid("log_entry"), **copy.deepcopy(data)}
+        self.log_entries.append(row)
+        return row
+
+    def update_log_entry(self, row_id, data):
+        for r in self.log_entries:
+            if r["id"] == row_id:
+                r.update(copy.deepcopy(data))
+
+    def delete_log_entry(self, row_id):
+        self.log_entries[:] = [r for r in self.log_entries if r["id"] != row_id]
+
+    def list_goals(self):
+        return copy.deepcopy(sorted(self.goals, key=lambda r: r["year"]))
+
+    def create_goal(self, data):
+        row = {"id": self._nid("goal"), **copy.deepcopy(data)}
+        self.goals.append(row)
+        return row
+
+    def update_goal(self, row_id, data):
+        for r in self.goals:
+            if r["id"] == row_id:
+                r.update(copy.deepcopy(data))
+
+    def delete_goal(self, row_id):
+        self.goals[:] = [r for r in self.goals if r["id"] != row_id]

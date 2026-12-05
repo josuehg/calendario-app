@@ -18,6 +18,8 @@ def db(monkeypatch):
     esta versión."""
     fake = FakeDB()
     monkeypatch.setitem(sys.modules, "db", fake)
+    # Hace `import db` al cargarse: hay que reimportarlo con la BD de este test.
+    monkeypatch.delitem(sys.modules, "estrategia_ui", raising=False)
     if "utils" in sys.modules:
         importlib.reload(sys.modules["utils"])
     import utils  # noqa: F401

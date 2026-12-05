@@ -267,6 +267,14 @@ _backup_sheets = {
     "expense_subcategories": db.list_expense_subcategories(),
     "app_settings": [_settings] if _settings else [],
 }
+# Las tablas de estrategia se agregan aparte: si su migración aún no se corrió,
+# el backup del resto no debe fallar.
+for _name, _reader in (("campaigns", "list_campaigns"), ("trainings", "list_trainings"),
+                       ("strategy_log", "list_log_entries"), ("strategy_goals", "list_goals")):
+    try:
+        _backup_sheets[_name] = getattr(db, _reader)()
+    except Exception:
+        st.caption(f"⚠️ El backup no incluye «{_name}»: no se pudo leer esa tabla.")
 st.download_button(
     "⬇️ Descargar backup completo (Excel)",
     data=utils.dict_list_to_xlsx_bytes(_backup_sheets),

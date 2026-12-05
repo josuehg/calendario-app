@@ -582,6 +582,88 @@ def delete_debt(debt_id):
     return sb.table("debts").delete().eq("id", debt_id).execute()
 
 
+# ---------- estrategia: campañas, capacitaciones, bitácora y metas ----------
+
+def list_campaigns():
+    sb = get_client()
+    return sb.table("campaigns").select("*").order("start_date").execute().data
+
+
+def create_campaign(data: dict):
+    sb = get_client()
+    return sb.table("campaigns").insert(data).execute()
+
+
+def update_campaign(row_id: str, data: dict):
+    sb = get_client()
+    return sb.table("campaigns").update(data).eq("id", row_id).execute()
+
+
+def delete_campaign(row_id: str):
+    sb = get_client()
+    return sb.table("campaigns").delete().eq("id", row_id).execute()
+
+
+def list_trainings():
+    sb = get_client()
+    return sb.table("trainings").select("*").order("date").execute().data
+
+
+def create_training(data: dict):
+    sb = get_client()
+    return sb.table("trainings").insert(data).execute()
+
+
+def update_training(row_id: str, data: dict):
+    sb = get_client()
+    return sb.table("trainings").update(data).eq("id", row_id).execute()
+
+
+def delete_training(row_id: str):
+    sb = get_client()
+    return sb.table("trainings").delete().eq("id", row_id).execute()
+
+
+def list_log_entries():
+    sb = get_client()
+    return sb.table("strategy_log").select("*").order("entry_date").execute().data
+
+
+def create_log_entry(data: dict):
+    sb = get_client()
+    return sb.table("strategy_log").insert(data).execute()
+
+
+def update_log_entry(row_id: str, data: dict):
+    sb = get_client()
+    return sb.table("strategy_log").update(data).eq("id", row_id).execute()
+
+
+def delete_log_entry(row_id: str):
+    sb = get_client()
+    return sb.table("strategy_log").delete().eq("id", row_id).execute()
+
+
+def list_goals():
+    sb = get_client()
+    return sb.table("strategy_goals").select("*").order("created_at").execute().data
+
+
+def create_goal(data: dict):
+    sb = get_client()
+    return sb.table("strategy_goals").insert(data).execute()
+
+
+def update_goal(row_id: str, data: dict):
+    sb = get_client()
+    return sb.table("strategy_goals").update(data).eq("id", row_id).execute()
+
+
+def delete_goal(row_id: str):
+    sb = get_client()
+    return sb.table("strategy_goals").delete().eq("id", row_id).execute()
+
+
 # ---------- caché de lecturas ----------
 # Streamlit vuelve a correr la página entera en cada clic, y cada corrida
 # repetía todas sus consultas a Supabase (unas 8 en Calendario). Las lecturas
