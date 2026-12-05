@@ -119,3 +119,12 @@ def test_calendario_sale_igual_si_la_bandeja_falla(run_view, db, monkeypatch):
     at = run_view("views/4_Calendario.py", role="admin")
     assert not at.exception
     assert "⚖️" not in " ".join(m.value for m in at.markdown)
+
+
+@pytest.mark.parametrize("pegado", [
+    "https://kbhk.supabase.co", " https://kbhk.supabase.co\n", '"https://kbhk.supabase.co"',
+    "kbhk.supabase.co", "https://kbhk.supabase.co/", "https://kbhk.supabase.co/rest/v1/",
+])
+def test_url_de_la_bandeja_se_limpia(monkeypatch, pegado):
+    monkeypatch.setattr(bandeja, "_secret", lambda n: pegado if n == "BANDEJA_SUPABASE_URL" else None)
+    assert bandeja.supabase_url() == "https://kbhk.supabase.co"

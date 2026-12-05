@@ -44,12 +44,30 @@ def _secret(name):
     return utils.secret(name)
 
 
+def _limpio(valor):
+    """Quita espacios, saltos de línea y comillas que se cuelan al pegar en Railway."""
+    return str(valor or "").strip().strip("\"'").strip()
+
+
+def supabase_url():
+    """La URL del proyecto tal como la pide supabase-py: con https:// y sin
+    rutas (a veces se pega .../rest/v1/ o sin el https://)."""
+    url = _limpio(_secret("BANDEJA_SUPABASE_URL"))
+    if url and not url.lower().startswith(("http://", "https://")):
+        url = "https://" + url
+    url = url.rstrip("/")
+    for ruta in ("/rest/v1", "/auth/v1"):
+        if url.endswith(ruta):
+            url = url[: -len(ruta)]
+    return url
+
+
 def configurada():
     return bool(_secret("BANDEJA_SUPABASE_URL") and _secret("BANDEJA_SUPABASE_KEY"))
 
 
 def url_app():
-    return _secret("BANDEJA_APP_URL") or None
+    return _limpio(_secret("BANDEJA_APP_URL")) or None
 
 
 def _es_habil(d):
@@ -137,7 +155,7 @@ def tipo_corto(r):
 def _leer():
     from supabase import create_client
 
-    sb = create_client(_secret("BANDEJA_SUPABASE_URL"), _secret("BANDEJA_SUPABASE_KEY"))
+    sb = create_client(supabase_url(), _limpio(_secret("BANDEJA_SUPABASE_KEY")))
     records = sb.table("records").select("*").order("created_at", desc=True).execute().data or []
     incidentes = sb.table("incidentes").select("*").order("created_at", desc=True).execute().data or []
     return {"records": records, "incidentes": incidentes}

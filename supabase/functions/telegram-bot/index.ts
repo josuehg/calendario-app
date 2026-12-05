@@ -911,8 +911,12 @@ function diasHabilesHasta(fecha: string, today: string): number {
  * incidentes sin revisar. [] si no hay nada o la bandeja no está conectada.
  * Con `siempre`, avisa también cuando no hay nada (para /reclamos). */
 async function reclamosPorVencer(today: string, siempre = false): Promise<string[]> {
-  const url = Deno.env.get("BANDEJA_SUPABASE_URL");
-  const key = Deno.env.get("BANDEJA_SUPABASE_KEY");
+  // Limpia lo que se cuela al pegar: espacios, comillas, falta de https://, rutas.
+  const limpio = (v?: string) => (v ?? "").trim().replace(/^["']+|["']+$/g, "").trim();
+  let url = limpio(Deno.env.get("BANDEJA_SUPABASE_URL"));
+  if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
+  url = url.replace(/\/+$/, "").replace(/\/(rest|auth)\/v1$/, "");
+  const key = limpio(Deno.env.get("BANDEJA_SUPABASE_KEY"));
   if (!url || !key) {
     return siempre ? ["La bandeja de reclamos no está conectada (faltan los secrets BANDEJA_SUPABASE_URL y BANDEJA_SUPABASE_KEY)."] : [];
   }
