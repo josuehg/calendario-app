@@ -50,6 +50,7 @@ else:
         st.Page("views/13_Compras.py", title="Compras del día", icon="🛒"),
         st.Page("views/11_Estado_Egresos.py", title="Estado de Egresos", icon="📑"),
         st.Page("views/10_Ingresos.py", title="Ingresos", icon="💵"),
+        st.Page("views/14_Arqueo.py", title="Arqueo de pagos", icon="🧾"),
         st.Page("views/7_Gastos.py", title="Gastos", icon="💸"),
         st.Page("views/9_Deudas.py", title="Deudas", icon="💰"),
         st.Page("views/6_Configuracion.py", title="Configuración", icon="⚙️"),

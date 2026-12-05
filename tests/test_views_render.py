@@ -17,6 +17,7 @@ ADMIN_VIEWS = [
     "views/7_Gastos.py",
     "views/8_Validacion.py",
     "views/9_Deudas.py",
+    "views/14_Arqueo.py",
 ]
 
 

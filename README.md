@@ -80,6 +80,16 @@ pull request (`.github/workflows/tests.yml`).
 - **Calendario**: vista mensual con el monto total que vence cada día.
 - **Presupuesto**: proyección semana a semana a 90 días, para ver de
   inmediato el impacto de una factura nueva en tu flujo de caja futuro.
+- **Arqueo de pagos**: cuadra por día y por local lo que dice Odoo contra
+  CulquiPanel (todo junto: tarjeta, Yape QR y Plin contra el método CULQI de
+  Odoo, con desglose por «Marca QR»), el Yape directo que no pasa por Culqi
+  (opcional, contra «YAPE AUX») y el efectivo contado. Si en Odoo se sube el
+  «Arqueo de cierre de caja por medio de pago», de ahí salen las ventas y el
+  efectivo declarado (sin digitar nada), con gastos, fondo, faltantes y
+  sobrantes por tienda y cajero.
+  Subes los reportes (CSV/Excel), confirmas qué columna es fecha/monto/local y listo;
+  la diferencia es *real − Odoo* (negativo = faltante). No guarda nada en la
+  base: se descarga el resultado en Excel. La lógica está en `arqueo.py`.
 - **Configuración**: renombra tus 6 sucursales.
 
 ## Notas
