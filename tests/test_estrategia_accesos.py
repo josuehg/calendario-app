@@ -18,7 +18,8 @@ def _menu(run_view, monkeypatch, role, branch=None):
     real = st.navigation
 
     def spy(pages, *args, **kwargs):
-        seen["titles"] = [p.title for p in pages]
+        flat = [p for grupo in pages.values() for p in grupo] if isinstance(pages, dict) else pages
+        seen["titles"] = [p.title for p in flat]
         return real(pages, *args, **kwargs)
 
     monkeypatch.setattr(st, "navigation", spy)
@@ -116,3 +117,22 @@ def test_avisa_si_una_sucursal_fue_renombrada(run_view, db):
     at = run_view(CAMP)
     at = at.selectbox(key="camp_year").set_value(utils.today_lima().year).run()
     assert any("Nombre viejo" in w.value for w in at.warning)
+
+
+
+def test_admin_tiene_el_menu_por_secciones(run_view, monkeypatch):
+    seen = {}
+    real = st.navigation
+
+    def spy(pages, *args, **kwargs):
+        seen["pages"] = pages
+        return real(pages, *args, **kwargs)
+
+    monkeypatch.setattr(st, "navigation", spy)
+    at = run_view("app.py", role="admin")
+    assert not at.exception, at.exception
+    secciones = seen["pages"]
+    assert list(secciones) == ["Inicio", "Compras", "Caja y pagos", "Finanzas", "Equipo y marketing", "Ajustes"]
+    titulos = [p.title for g in secciones.values() for p in g]
+    assert len(titulos) == len(set(titulos)) == 17
+    assert "Ventas e ingresos" in titulos and "Arqueo de pagos" in secciones["Caja y pagos"][3].title

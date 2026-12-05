@@ -68,8 +68,8 @@ def authenticate():
     validator_pin = _limpiar_pin(secret("VALIDATOR_PASSWORD"))
     marketing_pin = _limpiar_pin(secret("MARKETING_PASSWORD"))
 
-    st.title("🗓️ Control Compras")
-    st.caption("Ingresa tu PIN de acceso.")
+    st.image("assets/logo.svg", width=260)
+    st.caption("Gestión de compras, caja y equipo de tus farmacias. Ingresa tu PIN de acceso.")
     with st.form("login_form"):
         pin = st.text_input("PIN", type="password")
         submitted = st.form_submit_button("Entrar", type="primary")
