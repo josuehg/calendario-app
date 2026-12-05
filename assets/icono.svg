@@ -1,4 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  <rect x="4" y="4" width="40" height="40" rx="10" fill="#0b5d68"/>
-  <path d="M19 13h10v8h8v10h-8v8H19v-8h-8V21h8z" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">
+  <!-- Dosis, el robot cápsula -->
+  <g transform="rotate(-30 28 28)">
+    <path d="M12 28 V20 A16 16 0 0 1 44 20 V28 Z" fill="#d84315"/>
+    <path d="M12 28 V36 A16 16 0 0 0 44 36 V28 Z" fill="#ffffff" stroke="#9fb3bf" stroke-width="2"/>
+    <rect x="11" y="26" width="34" height="5" rx="2.5" fill="#ffd23f"/>
+    <rect x="18" y="13" width="20" height="9" rx="4.5" fill="#1b242b"/>
+    <circle cx="24" cy="17.5" r="2" fill="#7df9ff"/><circle cx="32" cy="17.5" r="2" fill="#7df9ff"/>
+  </g>
 </svg>

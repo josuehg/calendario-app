@@ -1,4 +1,4 @@
-// Bot de Telegram para FarmaControl — responde comandos bajo demanda
+// Bot de Telegram para FarmaRetCtrl — responde comandos bajo demanda
 // (/hoy, /manana, /semana, /meses, /atrasados, /ventana, /pagados, /buscar,
 // /resumen, /saldo, /simular) y permite registrar ingresos (/ingreso) y
 // marcar pagos como pagados (/pagar, /deshacer), consultando y escribiendo
@@ -1376,7 +1376,7 @@ async function handleSimular(supabase: any, argsText: string): Promise<string> {
 }
 
 const AYUDA = [
-  "Hola 👋 Soy el bot de FarmaControl. Comandos disponibles:",
+  "Hola 👋 Soy el bot de FarmaRetCtrl. Comandos disponibles:",
   "",
   "/hoy — pagos de hoy",
   "/manana — pagos de mañana",
