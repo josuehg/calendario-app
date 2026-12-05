@@ -41,7 +41,7 @@ class _PDF(FPDF):
         self.set_y(-12)
         self.set_font("Helvetica", "", 7)
         self.set_text_color(*GRIS)
-        self.cell(0, 5, _t("FarmaControl - Simulador de crédito. Proyección con los datos registrados; "
+        self.cell(0, 5, _t("FarmaRetCtrl - Simulador de crédito. Proyección con los datos registrados; "
                            "no es asesoría financiera."), align="C")
 
 

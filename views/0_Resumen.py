@@ -15,7 +15,7 @@ events = utils.get_payment_events(
 stats = utils.compute_stats(events)
 
 st.title("Resumen")
-st.caption("FarmaControl · facturas y letras de las 6 sucursales")
+st.caption("FarmaRetCtrl · facturas y letras de las 6 sucursales")
 
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Vencido", utils.money(stats["vencido"]))

@@ -13,7 +13,7 @@ if hasattr(time, "tzset"):  # no existe en Windows (solo para correr la app loca
 import streamlit as st  # noqa: E402
 import utils  # noqa: E402
 
-APP_NAME = "FarmaControl"
+APP_NAME = "FarmaRetCtrl"
 st.set_page_config(page_title=APP_NAME, page_icon="assets/icono.svg", layout="wide")
 # Logo arriba del menú lateral (y en la barra cuando el menú está cerrado).
 st.logo("assets/logo.svg", icon_image="assets/icono.svg")
