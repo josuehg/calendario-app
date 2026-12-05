@@ -22,12 +22,13 @@ st.set_page_config(page_title="Control Compras", page_icon="🗓️", layout="wi
 auth = utils.authenticate()
 
 if auth["role"] == "branch":
-    # La sucursal solo registra documentos de compra: una sola página y sin
-    # menú lateral, así no ve los nombres de las demás secciones.
+    # La sucursal registra documentos y ve su agenda de campañas y
+    # capacitaciones. Menú arriba solo con esas dos: no ve las demás secciones.
     pages = [
         st.Page("views/1_Nueva_Factura.py", title="Registrar documento", icon="🧾", default=True),
+        st.Page("views/17_Mi_Agenda.py", title="Mi agenda", icon="📅"),
     ]
-    nav = st.navigation(pages, position="hidden")
+    nav = st.navigation(pages, position="top")
 elif auth["role"] == "validador":
     # Rol de solo validación (un PIN para todas las sucursales): confirma que
     # lo que llega de los proveedores ya esté registrado aquí, sin poder
@@ -36,7 +37,15 @@ elif auth["role"] == "validador":
         st.Page("views/8_Validacion.py", title="Validación", icon="✅", default=True),
     ]
     nav = st.navigation(pages, position="hidden")
-else:
+elif auth["role"] == "marketing":
+    # Un PIN propio para quien maneja campañas: nada de finanzas.
+    st.sidebar.success("Acceso de marketing")
+    pages = [
+        st.Page("views/15_Campanas.py", title="Campañas", icon="📣", default=True),
+        st.Page("views/16_Capacitaciones.py", title="Capacitaciones", icon="🎓"),
+    ]
+    nav = st.navigation(pages)
+elif auth["role"] == "admin":
     st.sidebar.success("Acceso de administrador")
     pages = [
         st.Page("views/0_Resumen.py", title="Resumen", icon="🗓️", default=True),
@@ -53,8 +62,14 @@ else:
         st.Page("views/14_Arqueo.py", title="Arqueo de pagos", icon="🧾"),
         st.Page("views/7_Gastos.py", title="Gastos", icon="💸"),
         st.Page("views/9_Deudas.py", title="Deudas", icon="💰"),
+        st.Page("views/15_Campanas.py", title="Campañas", icon="📣"),
+        st.Page("views/16_Capacitaciones.py", title="Capacitaciones", icon="🎓"),
         st.Page("views/6_Configuracion.py", title="Configuración", icon="⚙️"),
     ]
     nav = st.navigation(pages)
+else:
+    st.error("Acceso no reconocido. Vuelve a ingresar.")
+    st.session_state.pop("auth_role", None)
+    st.stop()
 
 nav.run()
