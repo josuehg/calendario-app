@@ -298,6 +298,82 @@ def _day_color(ds):
     return "#b33f3f" if ds < today_str else ("#99660f" if (date.fromisoformat(ds) - today).days <= 7 else "#1b242b")
 
 
+def _contenido_dia(ds):
+    """Lo que se ve al abrir un día: sus pagos (con Pagado/Editar/Eliminar),
+    la selección para pagar varias y lo ya pagado ese día."""
+    day_events = by_date.get(ds, {"items": []})["items"]
+    day_paid = paid_by_date.get(ds, [])
+    seleccionadas = []
+    for e in day_events:
+        with st.container(border=True):
+            cb_col, info_col = st.columns([0.4, 4.6])
+            marcada = cb_col.checkbox(
+                "sel", key=f"cal_sel_{e['kind']}_{e['ref_id']}", label_visibility="collapsed",
+            )
+            if marcada:
+                seleccionadas.append(e)
+            with info_col:
+                if e["kind"] == "expense":
+                    st.write(f"**{e['vendor']}** · {e['label']} · {e['branch']} · {utils.money(e['amount'])}")
+                else:
+                    st.write(f"**{e['vendor']}** · Fact. {e['invoice_number']} · {e['branch']} · {e['label']} · {utils.money(e['amount'])}")
+                if e["kind"] == "letra":
+                    _limite = utils.add_days(e["vencimiento_real"], _dias_gracia_max)
+                    _aviso_limite = f" · Límite de pago: {utils.fmt_short(_limite)}" if _limite != e["date"] else ""
+                    st.caption(f"Vence: {utils.fmt_short(e['vencimiento_real'])}{_aviso_limite}")
+                if e["overdue"]:
+                    st.caption(f"🔴 {utils.fmt_atraso(e['dias_atraso'])}")
+            bc1, bc2, bc3 = st.columns(3)
+            if bc1.button("Pagado", key=f"cal_pay_{e['kind']}_{e['ref_id']}", width="stretch"):
+                st.session_state["_cal_day"] = ds
+                st.session_state["_cal_pay_target"] = e
+                st.rerun()
+            if bc2.button("Editar", key=f"cal_edit_{e['kind']}_{e['ref_id']}", width="stretch"):
+                st.session_state["_cal_day"] = ds
+                st.session_state["_cal_edit_target"] = e
+                st.rerun()
+            if bc3.button("Eliminar", key=f"cal_del_{e['kind']}_{e['ref_id']}", width="stretch"):
+                st.session_state["_cal_day"] = ds
+                st.session_state["_cal_del_target"] = e
+                st.rerun()
+
+    if len(day_events) > 1:
+        st.divider()
+        n = len(seleccionadas)
+        if st.button(
+            f"✅ Marcar {n} seleccionada(s) como pagadas" if n else "✅ Marcar seleccionadas como pagadas",
+            type="primary", width="stretch", disabled=n == 0,
+        ):
+            st.session_state["_cal_day"] = ds
+            st.session_state["_cal_bulk_pay_targets"] = seleccionadas
+            st.rerun()
+
+    st.divider()
+    if st.button("💰 Ventas de este día", width="stretch", key="cal_day_ventas"):
+        _cerrar_dialogos_del_dia()
+        st.session_state["_cal_ventas"] = ds
+        st.rerun()
+
+    if day_paid:
+        st.divider()
+        st.markdown("**✅ Ya pagados ese día**")
+        for e in day_paid:
+            ref = (
+                f" · Fact. {e['invoice_number']}"
+                if e.get("invoice_number") not in (None, "", "—") and e["kind"] != "expense"
+                else ""
+            )
+            quien = f" · pagó {e['paid_by']}" if e.get("paid_by") else ""
+            st.caption(f"{e['vendor']}{ref} · {e['label']} · {e['branch']} · {utils.money(e['amount'])}{quien}")
+
+
+def _abrir_dia(ds):
+    """Abre el día al instante: el diálogo sale en la misma recarga del clic
+    (antes eran dos) y cerrarlo con la X no recarga la página (no cambió nada).
+    Marcar casillas dentro del diálogo solo recarga el diálogo."""
+    st.dialog(f"Pagos del {utils.fmt_long(ds)}", on_dismiss="ignore")(_contenido_dia)(ds)
+
+
 if vista == "📅 Mes":
     dow_cols = st.columns(7)
     for i, d in enumerate(DOW_ES):
@@ -354,15 +430,13 @@ if vista == "📅 Mes":
                         f"{marcas_html}{paid_html}"
                         f"</div>", unsafe_allow_html=True)
                     if st.button("👁", key=f"day_{ds}"):
-                        st.session_state["_cal_day"] = ds
-                        st.rerun()
+                        _abrir_dia(ds)
                 elif paid_info:
                     st.markdown(
                         f"<div style='{_CAJA};border:{border}'>"
                         f"<div style='font-size:12px;color:#5d6b74'>{day}</div>{marcas_html}{paid_html}</div>", unsafe_allow_html=True)
                     if st.button("👁", key=f"day_{ds}"):
-                        st.session_state["_cal_day"] = ds
-                        st.rerun()
+                        _abrir_dia(ds)
                 else:
                     st.markdown(
                         f"<div style='{_CAJA};border:{border}'>"
@@ -429,8 +503,7 @@ else:
                 )
                 lc3.write(f"{info['count']} pago(s)")
             if (info or paid_info) and lc4.button("Ver", key=f"list_day_{ds}", width="stretch"):
-                st.session_state["_cal_day"] = ds
-                st.rerun()
+                _abrir_dia(ds)
             if paid_info:
                 st.caption(f"✅ {len(paid_info)} pagado(s) · {utils.money(utils.dsum(p['amount'] for p in paid_info))}")
             for _i in ingresos_dia or []:
@@ -451,77 +524,11 @@ else:
     st.markdown(_leyenda_lista)
 
 # Un solo diálogo a la vez: mientras se paga/edita/elimina algo, se cierra el del día.
+# Este camino (con _cal_day guardado) es para VOLVER al día después de cancelar
+# una acción; el 👁 abre el diálogo directo, sin pasar por aquí.
 if st.session_state.get("_cal_day") and not any(st.session_state.get(k) for k in _CAL_ACTION_KEYS):
-    ds = st.session_state["_cal_day"]
-    day_events = by_date.get(ds, {"items": []})["items"]
-    day_paid = paid_by_date.get(ds, [])
-
-    @st.dialog(f"Pagos del {utils.fmt_long(ds)}", on_dismiss=_cerrar_dialogos_del_dia)
-    def _day_dialog():
-        seleccionadas = []
-        for e in day_events:
-            with st.container(border=True):
-                cb_col, info_col = st.columns([0.4, 4.6])
-                marcada = cb_col.checkbox(
-                    "sel", key=f"cal_sel_{e['kind']}_{e['ref_id']}", label_visibility="collapsed",
-                )
-                if marcada:
-                    seleccionadas.append(e)
-                with info_col:
-                    if e["kind"] == "expense":
-                        st.write(f"**{e['vendor']}** · {e['label']} · {e['branch']} · {utils.money(e['amount'])}")
-                    else:
-                        st.write(f"**{e['vendor']}** · Fact. {e['invoice_number']} · {e['branch']} · {e['label']} · {utils.money(e['amount'])}")
-                    if e["kind"] == "letra":
-                        _limite = utils.add_days(e["vencimiento_real"], _dias_gracia_max)
-                        _aviso_limite = f" · Límite de pago: {utils.fmt_short(_limite)}" if _limite != e["date"] else ""
-                        st.caption(f"Vence: {utils.fmt_short(e['vencimiento_real'])}{_aviso_limite}")
-                    if e["overdue"]:
-                        st.caption(f"🔴 {utils.fmt_atraso(e['dias_atraso'])}")
-                bc1, bc2, bc3 = st.columns(3)
-                if bc1.button("Pagado", key=f"cal_pay_{e['kind']}_{e['ref_id']}", width="stretch"):
-                    st.session_state["_cal_pay_target"] = e
-                    st.rerun()
-                if bc2.button("Editar", key=f"cal_edit_{e['kind']}_{e['ref_id']}", width="stretch"):
-                    st.session_state["_cal_edit_target"] = e
-                    st.rerun()
-                if bc3.button("Eliminar", key=f"cal_del_{e['kind']}_{e['ref_id']}", width="stretch"):
-                    st.session_state["_cal_del_target"] = e
-                    st.rerun()
-
-        if len(day_events) > 1:
-            st.divider()
-            n = len(seleccionadas)
-            if st.button(
-                f"✅ Marcar {n} seleccionada(s) como pagadas" if n else "✅ Marcar seleccionadas como pagadas",
-                type="primary", width="stretch", disabled=n == 0,
-            ):
-                st.session_state["_cal_bulk_pay_targets"] = seleccionadas
-                st.rerun()
-
-        st.divider()
-        if st.button("💰 Ventas de este día", width="stretch", key="cal_day_ventas"):
-            _cerrar_dialogos_del_dia()
-            st.session_state["_cal_ventas"] = ds
-            st.rerun()
-
-        if day_paid:
-            st.divider()
-            st.markdown("**✅ Ya pagados ese día**")
-            for e in day_paid:
-                ref = (
-                    f" · Fact. {e['invoice_number']}"
-                    if e.get("invoice_number") not in (None, "", "—") and e["kind"] != "expense"
-                    else ""
-                )
-                quien = f" · pagó {e['paid_by']}" if e.get("paid_by") else ""
-                st.caption(f"{e['vendor']}{ref} · {e['label']} · {e['branch']} · {utils.money(e['amount'])}{quien}")
-
-        if st.button("Cerrar"):
-            st.session_state["_cal_day"] = None
-            st.rerun()
-
-    _day_dialog()
+    st.dialog(f"Pagos del {utils.fmt_long(st.session_state['_cal_day'])}",
+              on_dismiss=_cerrar_dialogos_del_dia)(_contenido_dia)(st.session_state["_cal_day"])
 
 # ---------- diálogo: marcar varias como pagadas de una sola vez ----------
 if st.session_state.get("_cal_bulk_pay_targets"):

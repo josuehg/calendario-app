@@ -41,9 +41,10 @@ def test_click_ver_en_lista_abre_el_dialogo_del_dia(run_view, db):
     })
     at = run_view(VIEW, role="admin", cal_year=2020, cal_month=1)
     at = _goto_lista(at)
-    click(at, "Ver")
+    at = click(at, "Ver")
     assert not at.exception
-    assert at.session_state["_cal_day"] == "2020-01-15"
+    # Se abre directo (sin guardar el día): cerrarlo con la X no recarga la página.
+    assert any(b.label == "Pagado" for b in at.button)
     text = " ".join(str(m.value) for m in at.markdown)
     assert "Prov A" in text
 

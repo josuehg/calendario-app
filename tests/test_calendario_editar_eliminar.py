@@ -232,3 +232,16 @@ def test_cancelar_eliminar_no_borra_y_vuelve_al_dia(run_view, db):
     assert not at.exception
     assert db.invoices
     assert at.session_state["_cal_day"] == "2020-01-15"
+
+
+def test_ojo_abre_el_dia_y_cerrar_no_lo_reabre(run_view, db):
+    """El 👁 abre el día directo (una sola recarga). Como no se guarda el día,
+    la siguiente recarga (p. ej. tras cerrar con la X) no lo vuelve a abrir."""
+    _seed_invoice(db)
+    at = run_view(VIEW, role="admin", cal_year=2020, cal_month=1)
+    at = next(b for b in at.button if b.label == "👁").click().run()
+    assert not at.exception
+    assert any(b.label == "Editar" for b in at.button)
+    assert not at.session_state["_cal_day"] if "_cal_day" in at.session_state else True
+    at.run()  # otra recarga cualquiera
+    assert not any(b.label == "Editar" for b in at.button)
