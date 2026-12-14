@@ -658,12 +658,15 @@ if st.session_state.get("_cal_del_target"):
         )
         if _es_gasto_fijo:
             st.caption(
-                "Es un gasto fijo recurrente — ¿eliminas solo este pago, o este y todos "
-                "los que vienen después (deja de generarse este gasto de aquí en adelante)?"
+                "Es un gasto fijo recurrente. «Solo este mes» lo marca como omitido (si se "
+                "borrara, el sistema lo volvería a crear solo); «Este y los futuros» deja de "
+                "generarlo de aquí en adelante."
             )
             e1, e2, e3 = st.columns(3)
-            if e1.button("Solo este", width="stretch"):
-                db.delete_expense(_de["ref_id"])
+            if e1.button("Solo este mes", width="stretch"):
+                # Omitir, no borrar: el generador de gastos fijos rellena los meses
+                # que faltan, así que una cuota borrada reaparecía al recargar.
+                db.set_expense_status(_de["ref_id"], "omitido")
                 st.session_state["_cal_del_target"] = None
                 st.rerun()
             if e2.button("Este y los futuros", type="primary", width="stretch"):
