@@ -165,7 +165,7 @@ def test_eliminar_gasto_fijo_ofrece_solo_este_o_futuros(run_view, db):
     at = run_view(VIEW, role="admin", cal_year=2020, cal_month=1, _cal_day="2020-01-15")
     click(at, "Eliminar")
     assert not at.exception
-    assert any(b.label == "Solo este" for b in at.button)
+    assert any(b.label == "Solo este mes" for b in at.button)
     assert any(b.label == "Este y los futuros" for b in at.button)
     assert not any(b.label == "Sí, eliminar" for b in at.button)
 
@@ -178,11 +178,12 @@ def test_eliminar_solo_este_no_toca_futuros_ni_desactiva(run_view, db):
     fx = _seed_gasto_fijo_con_futuros(db)
     at = run_view(VIEW, role="admin", cal_year=2020, cal_month=1, _cal_day="2020-01-15")
     click(at, "Eliminar")
-    click(at, "Solo este")
+    click(at, "Solo este mes")
     assert not at.exception
-    periods = [e["period"] for e in db.expenses if e["fixed_expense_id"] == fx["id"]]
-    assert "2020-01" not in periods
-    assert "2020-02" in periods
+    estado = {e["period"]: e["status"] for e in db.expenses if e["fixed_expense_id"] == fx["id"]}
+    assert estado["2020-01"] == "omitido"  # se omite, no se borra
+    assert estado["2020-02"] == "pendiente"
+    periods = list(estado)
     assert "2019-12" in periods
     assert db.fixed_expenses[0]["active"] is True
 
@@ -220,7 +221,7 @@ def test_eliminar_gasto_variable_sigue_con_un_solo_boton(run_view, db):
                        "branch": "Sucursal 1", "amount": 75.0, "due_date": "2020-01-15", "status": "pendiente"})
     at = run_view(VIEW, role="admin", cal_year=2020, cal_month=1, _cal_day="2020-01-15")
     click(at, "Eliminar")
-    assert not any(b.label == "Solo este" for b in at.button)
+    assert not any(b.label == "Solo este mes" for b in at.button)
     assert any(b.label == "Sí, eliminar" for b in at.button)
 
 
@@ -245,3 +246,26 @@ def test_ojo_abre_el_dia_y_cerrar_no_lo_reabre(run_view, db):
     assert not at.session_state["_cal_day"] if "_cal_day" in at.session_state else True
     at.run()  # otra recarga cualquiera
     assert not any(b.label == "Editar" for b in at.button)
+
+
+def test_omitir_gasto_fijo_del_mes_actual_no_reaparece(run_view, db):
+    """Antes «Solo este» borraba la cuota y el generador de gastos fijos la
+    volvía a crear al recargar (pasó con PR ANTONIA). Ahora queda omitida."""
+    hoy = date.today()
+    dia = min(hoy.day, 28)
+    fx = db.create_fixed_expense({"name": "PR ANTONIA", "category": "Otros", "branch": "General",
+                                  "amount": 5000.0, "pay_day": dia, "active": True,
+                                  "start_month": hoy.replace(day=1).isoformat()})
+    db.ensure_expense_instances()
+    cuota = next(e for e in db.expenses if e["fixed_expense_id"] == fx["id"]
+                 and e["period"] == f"{hoy.year:04d}-{hoy.month:02d}")
+    ds = cuota["due_date"]
+    at = run_view(VIEW, role="admin", cal_year=hoy.year, cal_month=hoy.month, _cal_day=ds)
+    click(at, "Eliminar")
+    at = click(at, "Solo este mes")
+    assert not at.exception
+    at.run()  # recarga: vuelve a correr el generador de gastos fijos
+    db.ensure_expense_instances()
+    del_mes = [e for e in db.expenses if e["fixed_expense_id"] == fx["id"]
+               and e["period"] == f"{hoy.year:04d}-{hoy.month:02d}"]
+    assert [e["status"] for e in del_mes] == ["omitido"]  # no se creó otra pendiente
