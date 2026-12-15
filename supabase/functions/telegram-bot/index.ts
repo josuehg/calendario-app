@@ -28,8 +28,50 @@
 //   TELEGRAM_CHAT_ID                           (secret propio — a quién mandar el reporte diario)
 //   CRON_SECRET                                (secret propio — protege el disparo del reporte diario)
 //   BANDEJA_SUPABASE_URL, BANDEJA_SUPABASE_KEY (opcionales — bandeja de reclamos, para avisar plazos)
+//   TELEGRAM_CHAT_PLANILLA, TELEGRAM_CHAT_SERVICIOS (opcionales — grupos aparte para esos pagos)
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+
+// ---------- Grupos aparte (Planilla, Servicios) ----------
+// Si está el secret del grupo: esos gastos salen de la lista del reporte
+// principal y van en un reporte propio a su grupo; y en ese grupo el bot solo
+// muestra lo suyo (quien está ahí no ve préstamos, caja ni compras).
+interface Grupo { clave: string; env: string; nombre: string; icono: string; categorias: string[] }
+const GRUPOS: Grupo[] = [
+  { clave: "planilla", env: "TELEGRAM_CHAT_PLANILLA", nombre: "Planilla", icono: "👥", categorias: ["Planilla"] },
+  {
+    clave: "servicios", env: "TELEGRAM_CHAT_SERVICIOS", nombre: "Servicios", icono: "🔌",
+    categorias: ["Servicios", "Telefonia/Internet", "Telefonía/Internet"],
+  },
+];
+
+function chatDeGrupo(g: Grupo): string | null {
+  const v = (Deno.env.get(g.env) ?? "").trim();
+  return v || null;
+}
+
+function gruposActivos(): Grupo[] {
+  return GRUPOS.filter((g) => chatDeGrupo(g));
+}
+
+function grupoDelChat(chatId: number | string): Grupo | null {
+  return gruposActivos().find((g) => chatDeGrupo(g) === String(chatId).trim()) ?? null;
+}
+
+function esDeGrupo(e: { categoria?: string }, g: Grupo): boolean {
+  const c = (e.categoria ?? "").trim().toLowerCase();
+  return !!c && g.categorias.some((x) => x.toLowerCase() === c);
+}
+
+/** Categorías a las que se limita esta petición (un grupo aparte), o null = todo. */
+const alcance = new AsyncLocalStorage<Grupo | null>();
+
+function enAlcance<T extends { categoria?: string; kind: string }>(events: T[]): T[] {
+  const g = alcance.getStore();
+  if (!g) return events;
+  return events.filter((e) => e.kind === "expense" && esDeGrupo(e, g));
+}
 
 const MONTHS_ES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -94,6 +136,8 @@ interface Evento {
   tipo?: string;
   /** Gasto que sale de una plantilla de gasto fijo (p. ej. la cuota de una deuda). */
   fixedExpenseId?: string;
+  /** Categoría del gasto (Planilla, Servicios...), para los grupos aparte. */
+  categoria?: string;
 }
 
 interface Settings {
@@ -258,10 +302,11 @@ async function buildEvents(supabase: any, today: string, settings?: Settings): P
       refId: x.id,
       tipo: x.category || "Gastos",
       fixedExpenseId: x.fixed_expense_id ? String(x.fixed_expense_id) : undefined,
+      categoria: x.category ?? undefined,
     });
   }
 
-  return events;
+  return enAlcance(events);
 }
 
 async function buildPaidEvents(supabase: any): Promise<Evento[]> {
@@ -355,10 +400,11 @@ async function buildPaidEvents(supabase: any): Promise<Evento[]> {
       kind: "expense",
       paidBy: x.paid_by ?? undefined,
       refId: x.id,
+      categoria: x.category ?? undefined,
     });
   }
 
-  return events;
+  return enAlcance(events);
 }
 
 // Una letra se marca atrasada recién pasado el plazo máximo (ver buildEvents),
@@ -959,6 +1005,59 @@ async function handleReclamos(): Promise<string> {
   return (await reclamosPorVencer(todayLima(), true)).join("\n");
 }
 
+/** Reporte de las 7 am de un grupo aparte: hoy, atrasados y los próximos 7
+ * días, numerado para /pagar. null si no hay nada que avisar. */
+async function buildReporteGrupo(supabase: any, g: Grupo): Promise<{ text: string; items: Evento[] } | null> {
+  return await alcance.run(g, async () => {
+    const today = todayLima();
+    const events = await buildEvents(supabase, today);
+    const porMonto = (a: Evento, b: Evento) => b.amount - a.amount;
+    const hoy = events.filter((e) => e.date === today).sort(porMonto);
+    const atrasados = events.filter((e) => e.overdue).sort((a, b) => a.date.localeCompare(b.date));
+    const fin = addDays(today, 7);
+    const proximos = events.filter((e) => e.date > today && e.date <= fin)
+      .sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
+    if (!hoy.length && !atrasados.length && !proximos.length) return null;
+
+    const lines = [`${g.icono} ${g.nombre} · ${fmtLong(today)}`];
+    const items: Evento[] = [];
+    const linea = (e: Evento, n: number) => `${n}. ${e.vendor} · ${e.branch} · ${money(e.amount)}`;
+    if (hoy.length) {
+      lines.push("", negrita(`Hoy · ${money(sumAmount(hoy))}`));
+      for (const e of hoy) { items.push(e); lines.push(linea(e, items.length)); }
+    }
+    if (atrasados.length) {
+      lines.push("", negrita(`⚠️ Atrasados · ${money(sumAmount(atrasados))}`));
+      for (const e of atrasados) { items.push(e); lines.push(`${linea(e, items.length)} · ${diasAtraso(e, today)} día(s)`); }
+    }
+    if (proximos.length) {
+      lines.push("", negrita(`Próximos 7 días · ${money(sumAmount(proximos))}`));
+      for (const e of proximos) { items.push(e); lines.push(`${linea(e, items.length)} · ${fmtLong(e.date)}`); }
+    }
+    lines.push("", "Para marcar uno: /pagar <N> (vale por 2 horas).");
+    return { text: lines.join("\n"), items };
+  });
+}
+
+const COMANDOS_DE_GRUPO = new Set([
+  "/hoy", "/manana", "/mañana", "/semana", "/atrasados", "/pagados", "/pagar", "/deshacer", "/buscar",
+  "/start", "/ayuda", "/help", "/chatid",
+]);
+
+function ayudaDeGrupo(g: Grupo): string {
+  return [
+    `${g.icono} Grupo de ${g.nombre}: aquí solo se ven los pagos de ${g.nombre}.`,
+    "/hoy — pagos de hoy",
+    "/manana — pagos de mañana",
+    "/semana — los próximos 7 días",
+    "/atrasados — lo vencido sin pagar",
+    "/pagados [N] — lo pagado esta semana (o N semanas atrás)",
+    "/buscar <nombre> — pendientes de una persona o servicio",
+    "/pagar <N> — marca pagado el ítem N de la última lista",
+    "/deshacer — revierte el último /pagar",
+  ].join("\n");
+}
+
 /** El mismo reporte que antes mandaba scripts/telegram_daily_report.py vía
  * GitHub Actions — ahora lo dispara un cron de Supabase (pg_cron) en vez
  * del scheduler gratuito de GitHub Actions, que no garantiza la hora
@@ -969,9 +1068,14 @@ async function buildDailyReportMessage(supabase: any): Promise<{ text: string; i
   const graciaMax = settings.letra_dias_gracia_max;
   const plazoTipico = settings.letra_dias_pago_tipico;
   const events = await buildEvents(supabase, today, settings);
+  // Lo de Planilla/Servicios va en su grupo (si está configurado): aquí no se
+  // lista, pero `events` completo sigue yendo a Compras del día (es caja).
+  const grupos = gruposActivos();
+  const aparte = (e: Evento) => grupos.some((g) => esDeGrupo(e, g));
+  const visibles = events.filter((e) => !aparte(e));
 
-  const hoy = events.filter((e) => e.date === today).sort((a, b) => b.amount - a.amount);
-  const atrasados = events
+  const hoy = visibles.filter((e) => e.date === today).sort((a, b) => b.amount - a.amount);
+  const atrasados = visibles
     .filter((e) => e.overdue)
     .sort((a, b) => diasAtraso(b, today) - diasAtraso(a, today));
   // Una letra cuyo plazo típico vence hoy ya sale en "hoy": no repetirla en
@@ -1008,6 +1112,14 @@ async function buildDailyReportMessage(supabase: any): Promise<{ text: string; i
 
   const items = [...listaHoy.orden, ...listaAtrasados.orden, ...ventana];
   if (items.length) lines.push("", "Para marcar uno: /pagar <N> (vale por 2 horas).");
+
+  // Una línea por grupo aparte, para no perder de vista cuánto sale hoy.
+  for (const g of grupos) {
+    const deHoy = events.filter((e) => esDeGrupo(e, g) && (e.date === today || e.overdue));
+    if (deHoy.length) {
+      lines.push("", `${g.icono} ${g.nombre}: ${deHoy.length} pago(s) de hoy o atrasados · ${money(sumAmount(deHoy))} (detalle en su grupo)`);
+    }
+  }
 
   const ayer = addDays(today, -1);
   const faltantes = await sucursalesSinIngreso(supabase, ayer);
@@ -1490,6 +1602,7 @@ const AYUDA = [
   "/compras — cuánto queda para comprar este mes y qué plazo (30/60/75/90 días) tiene espacio hoy",
   "/simular <plazo_dias> [monto] — ¿cuánto me alcanza (o me alcanza X) con un proveedor a ese plazo?",
   "/reclamos — reclamos y notificaciones de las sucursales vencidos o por vencer (bandeja)",
+  "/chatid — muestra el ID de este chat (para configurar los grupos de Planilla y Servicios)",
 ].join("\n");
 
 /** Lo que muestra el botón "Menú" de Telegram al lado del cuadro de texto
@@ -1547,6 +1660,20 @@ async function responderComando(
   const trimmed = text.trim();
   if (!trimmed.startsWith("/")) return null;
   const cmd = trimmed.split(/\s+/)[0].split("@")[0].toLowerCase();
+  if (cmd === "/chatid") return `El ID de este chat es: ${chatId}`;
+  const grupo = grupoDelChat(chatId);
+  if (grupo) {
+    if (!COMANDOS_DE_GRUPO.has(cmd) || cmd === "/start" || cmd === "/ayuda" || cmd === "/help") {
+      return ayudaDeGrupo(grupo);
+    }
+    return await alcance.run(grupo, () => ejecutarComando(supabase, cmd, trimmed, fromName, chatId));
+  }
+  return await ejecutarComando(supabase, cmd, trimmed, fromName, chatId);
+}
+
+async function ejecutarComando(
+  supabase: any, cmd: string, trimmed: string, fromName: string, chatId: number | string,
+): Promise<string | null> {
   switch (cmd) {
     case "/hoy": return await handleHoy(supabase, chatId);
     case "/manana": case "/mañana": return await handleManana(supabase, chatId);
@@ -1665,6 +1792,17 @@ Deno.serve(async (req) => {
       await guardarListaParaPagar(supabase, chatId, reporte.items);
     } catch (err) {
       console.error("Error generando el reporte diario:", err);
+    }
+    for (const g of gruposActivos()) {
+      try {
+        const rep = await buildReporteGrupo(supabase, g);
+        if (!rep) continue;
+        const chatGrupo = chatDeGrupo(g)!;
+        await sendTelegram(token, chatGrupo, rep.text);
+        await guardarListaParaPagar(supabase, chatGrupo, rep.items);
+      } catch (err) {
+        console.error(`Error en el reporte del grupo ${g.nombre}:`, err); // los demás salen igual
+      }
     }
     return new Response("ok", { status: 200 });
   }
