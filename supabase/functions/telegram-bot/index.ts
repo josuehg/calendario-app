@@ -29,6 +29,8 @@
 //   CRON_SECRET                                (secret propio — protege el disparo del reporte diario)
 //   BANDEJA_SUPABASE_URL, BANDEJA_SUPABASE_KEY (opcionales — bandeja de reclamos, para avisar plazos)
 //   TELEGRAM_CHAT_PLANILLA, TELEGRAM_CHAT_SERVICIOS (opcionales — grupos aparte para esos pagos)
+//   TELEGRAM_CHAT_FACTURAS (opcional — grupo que recibe un aviso por cada factura registrada;
+//                           lo dispara el trigger de migracion_2026-12_aviso_facturas.sql)
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -1005,6 +1007,40 @@ async function handleReclamos(): Promise<string> {
   return (await reclamosPorVencer(todayLima(), true)).join("\n");
 }
 
+// ---------- Aviso de factura nueva ----------
+
+function chatFacturas(): string | null {
+  const v = (Deno.env.get("TELEGRAM_CHAT_FACTURAS") ?? "").trim();
+  return v || null;
+}
+
+function fmtCorta(d: string): string {
+  const [y, m, day] = d.slice(0, 10).split("-");
+  return `${day}/${m}/${y}`;
+}
+
+/** Mensaje del aviso de un documento recién registrado (null si ya no existe). */
+async function mensajeFacturaNueva(supabase: any, invoiceId: string): Promise<string | null> {
+  const { data: f } = await supabase
+    .from("invoices")
+    .select("vendor,invoice_number,document_type,doc_type,amount,issue_date,due_date,term_days,branch,registered_by,notes")
+    .eq("id", invoiceId)
+    .maybeSingle();
+  if (!f) return null;
+  const tipoDoc = f.document_type || "Factura";
+  const pago = f.doc_type === "contado" ? "Contado" : `Crédito a ${f.term_days ?? "?"} días`;
+  const lines = [
+    negrita(`🧾 ${tipoDoc} registrada`),
+    `${f.vendor} · N° ${f.invoice_number || "—"}`,
+    `${f.branch} · ${money(Number(f.amount))}`,
+    `${pago} · emitida ${f.issue_date ? fmtCorta(f.issue_date) : "—"}` +
+      (f.doc_type === "contado" ? "" : ` · vence ${f.due_date ? fmtLong(f.due_date) : "—"}`),
+  ];
+  if (f.registered_by) lines.push(`Registró: ${f.registered_by}`);
+  if (f.notes) lines.push(`Nota: ${String(f.notes).slice(0, 200)}`);
+  return lines.join("\n");
+}
+
 /** Reporte de las 7 am de un grupo aparte: hoy, atrasados y los próximos 7
  * días, numerado para /pagar. null si no hay nada que avisar. */
 async function buildReporteGrupo(supabase: any, g: Grupo): Promise<{ text: string; items: Evento[] } | null> {
@@ -1661,6 +1697,9 @@ async function responderComando(
   if (!trimmed.startsWith("/")) return null;
   const cmd = trimmed.split(/\s+/)[0].split("@")[0].toLowerCase();
   if (cmd === "/chatid") return `El ID de este chat es: ${chatId}`;
+  if (chatFacturas() === String(chatId).trim()) {
+    return "🧾 Este grupo solo recibe el aviso de cada factura o boleta que se registra en FarmaRetCtrl.";
+  }
   const grupo = grupoDelChat(chatId);
   if (grupo) {
     if (!COMANDOS_DE_GRUPO.has(cmd) || cmd === "/start" || cmd === "/ayuda" || cmd === "/help") {
@@ -1803,6 +1842,28 @@ Deno.serve(async (req) => {
       } catch (err) {
         console.error(`Error en el reporte del grupo ${g.nombre}:`, err); // los demás salen igual
       }
+    }
+    return new Response("ok", { status: 200 });
+  }
+
+  // Aviso de factura nueva (trigger de la tabla invoices -> pg_net). Se valida
+  // con la misma clave que el cron del reporte diario.
+  if (body?.type === "nueva_factura") {
+    const cronSecret = Deno.env.get("CRON_SECRET");
+    if (!cronSecret || body?.cron_secret !== cronSecret) {
+      return new Response("forbidden", { status: 403 });
+    }
+    const destino = chatFacturas();
+    if (!destino || !body?.invoice_id) return new Response("ok", { status: 200 });
+    const supabase = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    );
+    try {
+      const texto = await mensajeFacturaNueva(supabase, String(body.invoice_id));
+      if (texto) await sendTelegram(token, destino, texto);
+    } catch (err) {
+      console.error("Error avisando factura nueva:", err);
     }
     return new Response("ok", { status: 200 });
   }
