@@ -65,3 +65,29 @@ def test_pagina_ingresos_carga_el_archivo(run_view, db):
     at = run_view("views/10_Ingresos.py", role="admin")
     assert not at.exception
     assert any("Cargar desde Odoo" in e.label for e in at.expander)
+
+
+SUC = ["COLON", "FAUCETTE", "FERRER 213", "FERRER 217", "ZOLEZZI A", "ZOLEZZI B"]
+
+
+@pytest.mark.parametrize("nombre,esperada", [
+    ("COLON.xlsx", "COLON"), ("COLON A4.csv", "COLON"), ("Venta COLON.xlsx", "COLON"),
+    ("FAUCETTEA50-A.xlsx", "FAUCETTE"), ("faucette.csv", "FAUCETTE"),
+    ("FERRER213.xlsx", "FERRER 213"), ("Ferrer 217.xlsx", "FERRER 217"),
+    ("ZOLEZZI 305-A.xlsx", "ZOLEZZI A"), ("ZOLEZZI 305-B.csv", "ZOLEZZI B"), ("zolezzi b.xlsx", "ZOLEZZI B"),
+    ("Venta del mes.xlsx", None), ("FERRER.xlsx", None),
+])
+def test_farmacia_por_nombre_de_archivo(nombre, esperada):
+    import ventas
+    assert ventas.farmacia_del_nombre(nombre, SUC) == esperada
+
+
+def test_archivos_de_la_misma_farmacia_se_suman():
+    import ventas
+    out = ventas.juntar_por_farmacia([
+        ("FAUCETTE", [{"date": "2026-12-01", "amount": 100.0}, {"date": "2026-12-02", "amount": 50.0}]),
+        ("FAUCETTE", [{"date": "2026-12-01", "amount": 20.5}]),
+        ("COLON", [{"date": "2026-12-01", "amount": 7.0}]),
+    ])
+    assert out == {"FAUCETTE": [{"date": "2026-12-01", "amount": 120.5}, {"date": "2026-12-02", "amount": 50.0}],
+                   "COLON": [{"date": "2026-12-01", "amount": 7.0}]}

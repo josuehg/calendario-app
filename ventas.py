@@ -162,41 +162,101 @@ def plan_de_carga(filas, incomes, branch):
     return out
 
 
+def farmacia_del_nombre(nombre, branches):
+    """La farmacia de la app que corresponde al nombre de un archivo, o None.
+    «COLON.xlsx» → COLON, «ZOLEZZI 305-A.xlsx» → ZOLEZZI A,
+    «FAUCETTEA50-B.csv» → FAUCETTE, «Ferrer213.xlsx» → FERRER 213."""
+    import re
+
+    import arqueo
+
+    base = re.sub(r"\.(csv|xlsx?|xls)$", "", str(nombre), flags=re.I)
+    tokens = arqueo._norm(base).split()
+    compacto = "".join(tokens)
+    candidatas = []
+    for b in branches:
+        bt = arqueo._norm(b).split()
+        if not bt:
+            continue
+        # Todas las palabras de la farmacia están en el nombre (o lo empiezan:
+        # FAUCETTE ↔ FAUCETTEA50), o la farmacia entera aparece pegada.
+        por_palabras = all(any(t == x or (len(x) > 2 and t.startswith(x)) for t in tokens) for x in bt)
+        if por_palabras or "".join(bt) in compacto:
+            candidatas.append(b)
+    if not candidatas:
+        return None
+    # La más específica: ZOLEZZI A antes que un ZOLEZZI a secas.
+    candidatas.sort(key=lambda b: -len(arqueo._norm(b)))
+    if len(candidatas) > 1 and len(arqueo._norm(candidatas[0])) == len(arqueo._norm(candidatas[1])):
+        return None
+    return candidatas[0]
+
+
+def juntar_por_farmacia(leidos):
+    """[(farmacia, [{date, amount}])] → {farmacia: [{date, amount}]}, sumando
+    por día los archivos de la misma farmacia (p. ej. FAUCETTEA50-A y -B)."""
+    import utils
+
+    out = {}
+    for branch, filas in leidos:
+        dias = out.setdefault(branch, {})
+        for f in filas:
+            dias[f["date"]] = utils.dsum([dias.get(f["date"], 0.0), f["amount"]])
+    return {b: [{"date": d, "amount": m} for d, m in sorted(dias.items())] for b, dias in out.items()}
+
+
 def cargar_desde_odoo(branches, incomes, prefijo, msg_key):
-    """Sube el archivo de Odoo, muestra qué se va a guardar y lo guarda."""
+    """Sube uno o varios archivos de Odoo (uno por farmacia o por local),
+    muestra qué se va a guardar, deja elegir los días y lo guarda."""
     import pandas as pd
 
     import db
     import utils
 
     st.caption(
-        "En Odoo → Tablero Gerencial → **Venta del mes** → **Por día** → **Exportar**. Antes, en «Local», marca solo "
-        "los locales de **una** farmacia (por ejemplo, FAUCETTE = FAUCETTEA50-A + FAUCETTEA50-B) y aquí elige esa "
-        "misma farmacia. Se usa la columna Venta (con IGV)."
+        "En Odoo → Tablero Gerencial → **Venta del mes** → **Por día** → **Exportar**, con un archivo por farmacia "
+        "(o por local). Puedes subir **varios a la vez**: la farmacia se adivina por el nombre del archivo (COLON, "
+        "FERRER 213, ZOLEZZI 305-A…) y la puedes cambiar. Si dos archivos son de la misma farmacia (FAUCETTEA50-A y "
+        "FAUCETTEA50-B), se suman. Se usa la columna Venta (con IGV)."
     )
-    c1, c2 = st.columns([1, 2])
-    branch = c1.selectbox("Farmacia del archivo", branches, index=None, placeholder="Elige la farmacia",
-                          key=f"{prefijo}_odoo_branch")
-    archivo = c2.file_uploader("Archivo de Odoo (CSV o Excel)", type=["csv", "xlsx", "xls"],
-                               key=f"{prefijo}_odoo_file")
-    if not archivo or not branch:
+    archivos = st.file_uploader("Archivos de Odoo (CSV o Excel)", type=["csv", "xlsx", "xls"],
+                                accept_multiple_files=True, key=f"{prefijo}_odoo_files")
+    if not archivos:
         return
-    try:
-        filas = leer_venta_por_dia(archivo.name, archivo.getvalue(), utils.today_str())
-    except Exception as ex:  # noqa: BLE001 — archivo con otro formato
-        st.error(f"No se pudo leer el archivo: {ex}")
-        return
-    plan = plan_de_carga(filas, incomes, branch)
-    etiquetas = {"nuevo": "🆕 Nuevo", "corrige": "✏️ Corrige", "igual": "✅ Igual", "varios": "⚠️ Varios registros"}
     hoy = utils.today_str()
-    cambia = [p for p in plan if p["accion"] in ("nuevo", "corrige")]
+    leidos = []
+    for archivo in archivos:
+        c1, c2 = st.columns([2, 1])
+        try:
+            filas = leer_venta_por_dia(archivo.name, archivo.getvalue(), hoy)
+        except Exception as ex:  # noqa: BLE001 — archivo con otro formato
+            c1.error(f"**{archivo.name}**: no se pudo leer ({ex})")
+            continue
+        c1.markdown(f"📄 **{archivo.name}** · {len(filas)} día(s) · {utils.money(utils.dsum(f['amount'] for f in filas))}")
+        adivinada = farmacia_del_nombre(archivo.name, branches)
+        branch = c2.selectbox(
+            f"Farmacia de {archivo.name}", branches,
+            index=branches.index(adivinada) if adivinada in branches else None,
+            placeholder="¿De qué farmacia es?", label_visibility="collapsed",
+            key=f"{prefijo}_odoo_branch_{archivo.file_id}",
+        )
+        if branch:
+            leidos.append((branch, filas))
+    if not leidos:
+        st.info("Elige de qué farmacia es cada archivo.")
+        return
+    por_farmacia = juntar_por_farmacia(leidos)
+    plan = [{**p, "branch": b} for b, filas in por_farmacia.items() for p in plan_de_carga(filas, incomes, b)]
+    etiquetas = {"nuevo": "🆕 Nuevo", "corrige": "✏️ Corrige", "igual": "✅ Igual", "varios": "⚠️ Varios registros"}
     st.caption(
         "Marca los días que quieres cargar. Hoy viene desmarcado: la venta del día todavía no está cerrada. "
         "Los que ya están iguales o tienen varios registros no se tocan."
     )
+    firma = "_".join(sorted(f"{a.file_id}" for a in archivos)) + "_" + "_".join(sorted(por_farmacia))
     tabla = st.data_editor(
         pd.DataFrame([
             {"Cargar": p["accion"] in ("nuevo", "corrige") and p["date"] < hoy,
+             "Farmacia": p["branch"],
              "Día": utils.fmt_short(p["date"]) + (" (hoy)" if p["date"] == hoy else ""),
              "Odoo": utils.money(p["amount"]),
              "Ya registrado": utils.money(p["antes"]) if p["antes"] is not None else "—",
@@ -204,31 +264,32 @@ def cargar_desde_odoo(branches, incomes, prefijo, msg_key):
             for p in plan
         ]),
         hide_index=True, width="stretch", num_rows="fixed",
-        disabled=["Día", "Odoo", "Ya registrado", "Qué pasa"],
+        disabled=["Farmacia", "Día", "Odoo", "Ya registrado", "Qué pasa"],
         column_config={"Cargar": st.column_config.CheckboxColumn(width="small")},
-        key=f"{prefijo}_odoo_tabla_{branch}_{archivo.file_id}",
+        key=f"{prefijo}_odoo_tabla_{abs(hash(firma))}",
     )
     elegidos = [p for p, marcado in zip(plan, tabla["Cargar"]) if marcado and p["accion"] in ("nuevo", "corrige")]
     nuevos = [p for p in elegidos if p["accion"] == "nuevo"]
     corrige = [p for p in elegidos if p["accion"] == "corrige"]
     varios = [p for p in plan if p["accion"] == "varios"]
     st.caption(
-        f"{branch}: vas a cargar {len(nuevos)} día(s) nuevo(s) y corregir {len(corrige)} · "
+        f"Vas a cargar {len(nuevos)} día(s) nuevo(s) y corregir {len(corrige)} en {len(por_farmacia)} farmacia(s) · "
         f"{utils.money(utils.dsum(p['amount'] for p in elegidos))}"
         + (f" · {len(varios)} día(s) con varios registros: corrígelos en el Historial" if varios else "")
     )
-    if not cambia:
-        st.info("Todo lo del archivo ya está registrado igual.")
+    if not any(p["accion"] in ("nuevo", "corrige") for p in plan):
+        st.info("Todo lo de los archivos ya está registrado igual.")
         return
-    if st.button(f"Guardar {len(elegidos)} día(s) en {branch}", type="primary", disabled=not elegidos,
+    if st.button(f"Guardar {len(elegidos)} día(s)", type="primary", disabled=not elegidos,
                  key=f"{prefijo}_odoo_guardar"):
         for p in nuevos:
-            db.create_income({"branch": branch, "date": p["date"], "amount": p["amount"], "notes": "Odoo",
+            db.create_income({"branch": p["branch"], "date": p["date"], "amount": p["amount"], "notes": "Odoo",
                               "registered_by": utils.current_actor(), "source": "app"})
         for p in corrige:
             db.update_income(p["income_id"], {"amount": p["amount"]})
         st.session_state[msg_key] = (
-            f"Cargado desde Odoo · {branch}: {len(nuevos)} nuevo(s), {len(corrige)} corregido(s)."
+            f"Cargado desde Odoo: {len(nuevos)} nuevo(s), {len(corrige)} corregido(s) en "
+            + ", ".join(sorted({p["branch"] for p in elegidos})) + "."
         )
-        st.session_state.pop(f"{prefijo}_odoo_file", None)
+        st.session_state.pop(f"{prefijo}_odoo_files", None)
         st.rerun()
