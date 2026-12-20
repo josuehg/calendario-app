@@ -91,3 +91,26 @@ def test_archivos_de_la_misma_farmacia_se_suman():
     ])
     assert out == {"FAUCETTE": [{"date": "2026-12-01", "amount": 120.5}, {"date": "2026-12-02", "amount": 50.0}],
                    "COLON": [{"date": "2026-12-01", "amount": 7.0}]}
+
+
+def test_farmacia_por_montos_ya_registrados():
+    import ventas
+    inc = [
+        {"branch": "COLON", "date": "2026-12-01", "amount": 573.3},
+        {"branch": "COLON", "date": "2026-12-02", "amount": 586.1},
+        {"branch": "ZOLEZZI A", "date": "2026-12-02", "amount": 1733.0},
+        {"branch": "ZOLEZZI A", "date": "2026-12-03", "amount": 1516.5},
+        {"branch": "ZOLEZZI A", "date": "2026-12-04", "amount": 1377.5},
+        {"branch": "ZOLEZZI B", "date": "2026-12-02", "amount": 2247.1},
+        {"branch": "ZOLEZZI B", "date": "2026-12-03", "amount": 2225.81},
+        {"branch": "ZOLEZZI B", "date": "2026-12-04", "amount": 2000.7},
+    ]
+    def f(*m):
+        return [{"date": f"2026-12-0{i + 1}", "amount": x} for i, x in enumerate(m)]
+    assert ventas.farmacia_por_montos(f(573.3, 586.1, 700.0), inc, SUC) == "COLON"
+    assert ventas.farmacia_por_montos(f(1410.44, 2125.9, 1490.0, 1380.0), inc, SUC) == "ZOLEZZI A"
+    assert ventas.farmacia_por_montos(f(2147.03, 2305.3, 2210.0, 2050.0), inc, SUC) == "ZOLEZZI B"
+    # El de todos los locales juntos no se parece a ninguna: no se adivina.
+    assert ventas.farmacia_por_montos(f(6811.99, 7230.44, 6900.0, 6500.0), inc, SUC) is None
+    # Sin días para comparar, tampoco.
+    assert ventas.farmacia_por_montos([{"date": "2026-11-01", "amount": 5.0}], inc, SUC) is None

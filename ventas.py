@@ -192,6 +192,41 @@ def farmacia_del_nombre(nombre, branches):
     return candidatas[0]
 
 
+def farmacia_por_montos(filas, incomes, branches, tolerancia=0.15):
+    """La farmacia cuyas ventas ya registradas (por el bot o a mano) más se
+    parecen a las del archivo, día por día, o None si ninguna se parece lo
+    suficiente (diferencia típica por día mayor a `tolerancia`) o hay pocos días para
+    comparar. Sirve cuando el archivo se llama «Venta del mes por día (3)»."""
+    import utils
+
+    por_suc = {}
+    for r in incomes:
+        por_suc.setdefault(r["branch"], {}).setdefault(r["date"], 0.0)
+        por_suc[r["branch"]][r["date"]] += float(r["amount"])
+    puntajes = []
+    for b in branches:
+        reg = por_suc.get(b, {})
+        comunes = [(f["amount"], reg[f["date"]]) for f in filas if f["date"] in reg]
+        if len(comunes) < 2:
+            continue
+        # Diferencia típica por día (la mediana): un día mal registrado no la mueve.
+        difs = sorted(abs(a - r) / r for a, r in comunes if r > 0)
+        if len(difs) < 2:
+            continue
+        mitad = len(difs) // 2
+        puntajes.append(((difs[mitad] + difs[~mitad]) / 2, b))
+    if not puntajes:
+        return None
+    puntajes.sort()
+    mejor, b = puntajes[0]
+    if mejor > tolerancia:
+        return None
+    # Si otra farmacia se parece casi igual, mejor no adivinar.
+    if len(puntajes) > 1 and puntajes[1][0] < mejor * 2 + 0.02:
+        return None
+    return b
+
+
 def juntar_por_farmacia(leidos):
     """[(farmacia, [{date, amount}])] → {farmacia: [{date, amount}]}, sumando
     por día los archivos de la misma farmacia (p. ej. FAUCETTEA50-A y -B)."""
@@ -216,7 +251,9 @@ def cargar_desde_odoo(branches, incomes, prefijo, msg_key):
     st.caption(
         "En Odoo → Tablero Gerencial → **Venta del mes** → **Por día** → **Exportar**, con un archivo por farmacia "
         "(o por local). Puedes subir **varios a la vez**: la farmacia se adivina por el nombre del archivo (COLON, "
-        "FERRER 213, ZOLEZZI 305-A…) y la puedes cambiar. Si dos archivos son de la misma farmacia (FAUCETTEA50-A y "
+        "FERRER 213, ZOLEZZI 305-A…) o, si se llama «Venta del mes por día (3)», comparando sus montos con las "
+        "ventas que ya tienes registradas. Revísala y cámbiala si hace falta; deja vacío el archivo que no quieras "
+        "cargar (por ejemplo, el de todos los locales juntos). Si dos archivos son de la misma farmacia (FAUCETTEA50-A y "
         "FAUCETTEA50-B), se suman. Se usa la columna Venta (con IGV)."
     )
     archivos = st.file_uploader("Archivos de Odoo (CSV o Excel)", type=["csv", "xlsx", "xls"],
@@ -233,7 +270,7 @@ def cargar_desde_odoo(branches, incomes, prefijo, msg_key):
             c1.error(f"**{archivo.name}**: no se pudo leer ({ex})")
             continue
         c1.markdown(f"📄 **{archivo.name}** · {len(filas)} día(s) · {utils.money(utils.dsum(f['amount'] for f in filas))}")
-        adivinada = farmacia_del_nombre(archivo.name, branches)
+        adivinada = farmacia_del_nombre(archivo.name, branches) or farmacia_por_montos(filas, incomes, branches)
         branch = c2.selectbox(
             f"Farmacia de {archivo.name}", branches,
             index=branches.index(adivinada) if adivinada in branches else None,
