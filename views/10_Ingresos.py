@@ -29,6 +29,9 @@ fecha_iso = inc_fecha.isoformat()
 
 ventas.formulario_ventas(branches, incomes, fecha_iso, "inc", "inc_msg")
 
+with st.expander("📥 Cargar desde Odoo (Tablero Gerencial)"):
+    ventas.cargar_desde_odoo(branches, incomes, "inc", "inc_msg")
+
 st.divider()
 st.subheader("Ingresos fijos mensuales")
 st.caption(
