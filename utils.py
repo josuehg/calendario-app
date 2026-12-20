@@ -1262,6 +1262,40 @@ def simulate_credit(base, deudas, pagos, caja_inicial, credito, inversiones=None
     }
 
 
+def plan_projection(events, incomes, ingresos_esperados, deudas, data, caja_hoy, today=None, n_meses=7):
+    """La proyección del Simulador para un escenario guardado (el plan
+    activo ⭐), tal como la ves al cargarlo con "usar la caja y la venta de
+    hoy": venta por día del mes en curso, las compras nuevas del plan, lo que
+    el plan cancela con el crédito y con renovaciones, y sus inversiones.
+    `data` vacío = sin plan: solo lo registrado, sin crédito ni compras nuevas.
+    Devuelve lo mismo que simulate_credit, más `venta_dia`."""
+    today = today or today_str()
+    data = data or {}
+    venta_dia = current_month_daily_sales(incomes, today)[0]
+    compras_mes = float(data.get("sim_compras") or 0)
+    base_reg = simulation_base(events, incomes, ingresos_esperados, deudas, venta_dia, compras_mes, today,
+                               n_meses=n_meses, compras_nuevas={})
+    propuesta = default_new_purchases(base_reg, compras_mes, today)
+    guardadas = data.get("prov_nuevas")
+    compras_nuevas = {
+        m: float((guardadas.get(m, v) if guardadas is not None else v) or 0) for m, v in propuesta.items()
+    }
+    base = simulation_base(events, incomes, ingresos_esperados, deudas, venta_dia, compras_mes, today,
+                           n_meses=n_meses, compras_nuevas=compras_nuevas)
+    pagos_g = {str(k): float(v or 0) for k, v in (data.get("pagos") or {}).items()}
+    pagos = {d["id"]: pagos_g.get(str(d["id"]), 0.0) for d in deudas}
+    cuotas_plan = plan_debt_cuotas(data, deudas) if data else {}
+    cancel_mes = {
+        d["id"]: cuotas_plan[str(d["fixed_expense_id"])]["cancel_mes"]
+        for d in deudas
+        if d.get("fixed_expense_id") and (cuotas_plan.get(str(d["fixed_expense_id"])) or {}).get("cancel_mes")
+    }
+    r = simulate_credit(base, deudas, pagos, float(caja_hoy or 0), float(data.get("sim_credito") or 0),
+                        data.get("inversiones") or [], cancel_mes=cancel_mes)
+    r["venta_dia"] = venta_dia
+    return r
+
+
 def purchase_windows(events, invoices, serie, meta_mensual, today=None, plazos=(60, 75, 90), plan=None):
     """Ventanas de compra de HOY: si coloco un pedido a cada plazo, en qué
     mes vence y cuánto espacio queda ese mes según la meta de compras.
