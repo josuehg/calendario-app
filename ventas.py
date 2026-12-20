@@ -188,24 +188,39 @@ def cargar_desde_odoo(branches, incomes, prefijo, msg_key):
         return
     plan = plan_de_carga(filas, incomes, branch)
     etiquetas = {"nuevo": "🆕 Nuevo", "corrige": "✏️ Corrige", "igual": "✅ Igual", "varios": "⚠️ Varios registros"}
-    st.dataframe(pd.DataFrame([
-        {"Día": utils.fmt_short(p["date"]), "Odoo": utils.money(p["amount"]),
-         "Ya registrado": utils.money(p["antes"]) if p["antes"] is not None else "—",
-         "Qué pasa": etiquetas[p["accion"]]}
-        for p in plan
-    ]), hide_index=True, width="stretch")
-    nuevos = [p for p in plan if p["accion"] == "nuevo"]
-    corrige = [p for p in plan if p["accion"] == "corrige"]
+    hoy = utils.today_str()
+    cambia = [p for p in plan if p["accion"] in ("nuevo", "corrige")]
+    st.caption(
+        "Marca los días que quieres cargar. Hoy viene desmarcado: la venta del día todavía no está cerrada. "
+        "Los que ya están iguales o tienen varios registros no se tocan."
+    )
+    tabla = st.data_editor(
+        pd.DataFrame([
+            {"Cargar": p["accion"] in ("nuevo", "corrige") and p["date"] < hoy,
+             "Día": utils.fmt_short(p["date"]) + (" (hoy)" if p["date"] == hoy else ""),
+             "Odoo": utils.money(p["amount"]),
+             "Ya registrado": utils.money(p["antes"]) if p["antes"] is not None else "—",
+             "Qué pasa": etiquetas[p["accion"]]}
+            for p in plan
+        ]),
+        hide_index=True, width="stretch", num_rows="fixed",
+        disabled=["Día", "Odoo", "Ya registrado", "Qué pasa"],
+        column_config={"Cargar": st.column_config.CheckboxColumn(width="small")},
+        key=f"{prefijo}_odoo_tabla_{branch}_{archivo.file_id}",
+    )
+    elegidos = [p for p, marcado in zip(plan, tabla["Cargar"]) if marcado and p["accion"] in ("nuevo", "corrige")]
+    nuevos = [p for p in elegidos if p["accion"] == "nuevo"]
+    corrige = [p for p in elegidos if p["accion"] == "corrige"]
     varios = [p for p in plan if p["accion"] == "varios"]
     st.caption(
-        f"{branch}: {len(nuevos)} día(s) nuevo(s) · {len(corrige)} a corregir con el monto de Odoo · "
-        f"total del archivo {utils.money(utils.dsum(p['amount'] for p in plan))}"
-        + (f" · {len(varios)} día(s) con varios registros: no se tocan (corrígelos en el Historial)" if varios else "")
+        f"{branch}: vas a cargar {len(nuevos)} día(s) nuevo(s) y corregir {len(corrige)} · "
+        f"{utils.money(utils.dsum(p['amount'] for p in elegidos))}"
+        + (f" · {len(varios)} día(s) con varios registros: corrígelos en el Historial" if varios else "")
     )
-    if not nuevos and not corrige:
+    if not cambia:
         st.info("Todo lo del archivo ya está registrado igual.")
         return
-    if st.button(f"Guardar {len(nuevos) + len(corrige)} día(s) en {branch}", type="primary",
+    if st.button(f"Guardar {len(elegidos)} día(s) en {branch}", type="primary", disabled=not elegidos,
                  key=f"{prefijo}_odoo_guardar"):
         for p in nuevos:
             db.create_income({"branch": branch, "date": p["date"], "amount": p["amount"], "notes": "Odoo",
