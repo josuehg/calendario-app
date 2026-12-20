@@ -71,6 +71,7 @@ def _cal_matches(e):
     return True
 
 
+_eventos_todos = events  # sin filtros: la proyección es de toda la caja
 events = [e for e in events if _cal_matches(e)]
 
 # Historial de ya pagados, solo si el toggle está activo — se muestra aparte
@@ -201,6 +202,31 @@ def _marcas_html(marcas):
     return f"<div style='font-size:10px;color:#5d6b74'>{iconos} {' · '.join(partes)}</div>"
 
 
+def _proyeccion_plan():
+    """La proyección del Simulador con el plan activo (⭐), o None si falla."""
+    try:
+        _hoy = utils.today_str()
+        _deudas = utils.simulator_debts(db.list_debts(active_only=True), db.list_fixed_expenses())
+        _activo = utils.active_scenario(db.list_sim_scenarios(), settings)
+        _caja = None
+        if settings.get("caja_saldo_inicial_fecha"):
+            _caja = utils.compute_cash_balance(
+                invoices, letras, expenses, incomes,
+                saldo_inicial=settings.get("caja_saldo_inicial") or 0.0,
+                saldo_inicial_fecha=settings.get("caja_saldo_inicial_fecha"),
+                fixed_receipts=fixed_receipts,
+            )["saldo_actual"]
+            _caja = utils.dsum([_caja, -float(settings.get("caja_credito_incluido") or 0)])
+        _esperados = utils.fixed_income_expected(db.list_fixed_incomes(), fixed_receipts, months_ahead=8)
+        r = utils.plan_projection(_eventos_todos, incomes, _esperados, _deudas,
+                                  (_activo or {}).get("data") or {}, _caja or 0.0, _hoy)
+        r["plan"] = _activo["name"] if _activo else None
+        r["con_caja"] = _caja is not None
+        return r
+    except Exception:
+        return None
+
+
 c1, c2, c3 = st.columns([1, 2, 1])
 if c1.button("← Anterior"):
     m = st.session_state["cal_month"] - 1
@@ -246,26 +272,47 @@ mi2.metric(
     "Neto del mes", utils.money(utils.dsum([_total_pagos_mes, -_fijos_mes])),
     help="Total de pagos del mes menos los ingresos fijos del mes. No resta las ventas de los locales.",
 )
-# Neto proyectado: lo pendiente de pagar del mes contra lo que todavía puede
-# entrar (venta esperada de los días que faltan + ingresos fijos por llegar).
-_entradas = utils.month_expected_inflows(incomes, ingresos_esperados, month_prefix, today_str)
-_neto_proy = utils.dsum([_total_pagos_mes, -_entradas["total"]])
-mi3.metric(
-    "📈 Neto proyectado", utils.money(abs(_neto_proy)),
-    "falta cubrir con caja" if _neto_proy > 0 else "alcanza y sobra",
-    delta_color="inverse" if _neto_proy > 0 else "normal",
-    delta_arrow="off",
-    help=(
-        "Pagos pendientes del mes menos lo que todavía puede entrar: la venta esperada "
-        "de los días que faltan (tu promedio diario de los últimos 30 días) y los "
-        "ingresos fijos por llegar. Si falta, es lo que tendrías que cubrir con la caja actual."
-    ),
-)
-mi3.caption(
-    f"Pagos {utils.money(_total_pagos_mes)} − venta esperada {utils.money(_entradas['venta_esperada'])} "
-    f"({utils.money(_entradas['promedio_diario'])} × {_entradas['dias_restantes']} días) − "
-    f"ingresos fijos {utils.money(_entradas['fijos_por_llegar'])}"
-)
+# Neto proyectado: el mismo cálculo del Simulador con el plan activo (⭐),
+# al día (venta por día del mes, caja real, compras nuevas del plan, deudas
+# que cancela). Sin filtros: es la caja de todo el negocio.
+_proy = _proyeccion_plan()
+_fila = next((s for s in _proy["serie"] if s["mes"] == month_prefix), None) if _proy else None
+if _fila:
+    _entra = utils.dsum([_fila["ventas"], _fila["fijos"], _fila["inversiones"]])
+    _sale = utils.dsum([_fila["proveedores"], _fila["otros"], _fila["cuotas_deudas"]])
+    _neto_proy = utils.dsum([_sale, -_entra])
+    _plan_nom = _proy["plan"]
+    mi3.metric(
+        "📈 Neto proyectado", utils.money(abs(_neto_proy)),
+        "falta cubrir con caja" if _neto_proy > 0 else "alcanza y sobra",
+        delta_color="inverse" if _neto_proy > 0 else "normal",
+        delta_arrow="off",
+        help=(
+            "Sale del Simulador" + (f" con el plan activo ⭐ {_plan_nom}" if _plan_nom else " (sin plan activo)")
+            + ": lo que se paga ese mes menos lo que entra. Ventas = venta por día del mes en curso × días que "
+            "faltan; proveedores = lo registrado + las compras nuevas del plan; las cuotas de las deudas bajan "
+            "si el plan las cancela. El mes en curso incluye lo atrasado. No usa los filtros de arriba."
+        ),
+    )
+    _dias_txt = round(_fila["ventas"] / _proy["venta_dia"]) if _proy["venta_dia"] else 0
+    mi3.caption(
+        (f"Según ⭐ {_plan_nom}. " if _plan_nom else "Sin plan activo: solo lo registrado. ")
+        + f"Ventas {utils.money(_fila['ventas'])} ({utils.money(_proy['venta_dia'])} × {_dias_txt} días)"
+        + (f" + fijos {utils.money(_fila['fijos'])}" if _fila["fijos"] else "")
+        + (f" + inversiones {utils.money(_fila['inversiones'])}" if _fila["inversiones"] > 0 else "")
+        + f" − proveedores {utils.money(_fila['proveedores'])}"
+        + (f" (nuevas del plan {utils.money(_fila['prov_nuevas'])})" if _fila["prov_nuevas"] else "")
+        + f" − otros pagos {utils.money(_fila['otros'])}"
+        + (f" − cuotas de deudas {utils.money(_fila['cuotas_deudas'])}" if _fila["cuotas_deudas"] else "")
+        + (f" − inversiones {utils.money(-_fila['inversiones'])}" if _fila["inversiones"] < 0 else "")
+        + (f" · **caja a fin de mes {utils.money(_fila['caja_fin'])}**" if _proy["con_caja"] else "")
+    )
+elif _proy is None:
+    mi3.metric("📈 Neto proyectado", "—", help="No se pudo calcular la proyección del Simulador.")
+elif month_prefix < today_str[:7]:
+    mi3.metric("📈 Neto proyectado", "—", help="Mes pasado: ya no hay nada que proyectar.")
+else:
+    mi3.metric("📈 Neto proyectado", "—", help="El Simulador proyecta solo los próximos 7 meses.")
 if mostrar_ventas:
     _ventas_mes = [v for v in incomes if v["date"].startswith(month_prefix)]
     _mi4.metric("💰 Ventas registradas del mes", utils.money(utils.dsum(float(v["amount"]) for v in _ventas_mes)))
