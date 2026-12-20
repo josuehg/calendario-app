@@ -83,3 +83,137 @@ def formulario_ventas(branches, incomes, fecha_iso, prefijo, msg_key, al_guardar
     if al_guardar:
         al_guardar()
     st.rerun()
+
+
+# ---------- cargar la venta por día desde Odoo (Tablero Gerencial) ----------
+
+def leer_venta_por_dia(nombre, datos, today):
+    """Lee el archivo "Venta del mes" del Tablero Gerencial de Odoo, vista
+    "Por día" (CSV o Excel): [{date: 'YYYY-MM-DD', amount}], usando la columna
+    Venta (con IGV, lo que entra a caja). El día viene como "Mar 01/12", sin
+    año: se toma el de `today` (o el anterior, si esa fecha aún no llegó).
+    Los días futuros y la fila Total no se cargan."""
+    import re
+    from datetime import date as _date
+
+    import pandas as pd
+
+    import arqueo
+    import utils
+
+    raw = arqueo.leer_crudo(nombre, datos)
+    if raw.empty:
+        raise ValueError("El archivo está vacío.")
+    df = arqueo.con_encabezado(raw, arqueo.detectar_encabezado(raw))
+    col_dia = arqueo.adivinar_columna(df.columns, ["dia", "fecha"])
+    col_venta = next((c for c in df.columns if arqueo._norm(c) == "venta"), None) \
+        or arqueo.adivinar_columna(df.columns, ["venta"], excluir=["Venta sin IGV"])
+    if not col_dia or not col_venta:
+        raise ValueError("No encuentro las columnas Día y Venta. Exporta la vista «Por día» de Venta del mes.")
+    hoy = _date.fromisoformat(today)
+    por_fecha = {}
+    for _, fila in df.iterrows():
+        dia, monto = fila[col_dia], arqueo.a_monto(fila[col_venta])
+        if pd.isna(monto):
+            continue
+        if isinstance(dia, (pd.Timestamp, _date)):
+            f = pd.Timestamp(dia).date()
+        else:
+            m = re.search(r"(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?", str(dia or ""))
+            if not m:
+                continue  # fila Total u otra cosa
+            d, mes = int(m[1]), int(m[2])
+            anio = int(m[3]) + (2000 if m[3] and len(m[3]) == 2 else 0) if m[3] else hoy.year
+            try:
+                f = _date(anio, mes, d)
+                if not m[3] and f > hoy:
+                    f = _date(anio - 1, mes, d)
+            except ValueError:
+                continue
+        if f > hoy:
+            continue
+        por_fecha[f.isoformat()] = utils.round2(float(monto))
+    if not por_fecha:
+        raise ValueError("No encontré días con venta en el archivo.")
+    return [{"date": k, "amount": v} for k, v in sorted(por_fecha.items())]
+
+
+def plan_de_carga(filas, incomes, branch):
+    """Qué pasa con cada día del archivo para la sucursal `branch`:
+    'nuevo' (no hay registro), 'corrige' (hay uno con otro monto), 'igual'
+    o 'varios' (hay más de un registro ese día: se corrige a mano)."""
+    import utils
+
+    previos = {}
+    for r in incomes:
+        if r["branch"] == branch:
+            previos.setdefault(r["date"], []).append(r)
+    out = []
+    for f in filas:
+        p = previos.get(f["date"], [])
+        if not p:
+            accion, antes, rid = "nuevo", None, None
+        elif len(p) > 1:
+            accion, antes, rid = "varios", utils.dsum(float(x["amount"]) for x in p), None
+        else:
+            antes, rid = float(p[0]["amount"]), p[0]["id"]
+            accion = "igual" if utils.round2(antes) == utils.round2(f["amount"]) else "corrige"
+        out.append({**f, "accion": accion, "antes": antes, "income_id": rid})
+    return out
+
+
+def cargar_desde_odoo(branches, incomes, prefijo, msg_key):
+    """Sube el archivo de Odoo, muestra qué se va a guardar y lo guarda."""
+    import pandas as pd
+
+    import db
+    import utils
+
+    st.caption(
+        "En Odoo → Tablero Gerencial → **Venta del mes** → **Por día** → **Exportar**. Antes, en «Local», marca solo "
+        "los locales de **una** farmacia (por ejemplo, FAUCETTE = FAUCETTEA50-A + FAUCETTEA50-B) y aquí elige esa "
+        "misma farmacia. Se usa la columna Venta (con IGV)."
+    )
+    c1, c2 = st.columns([1, 2])
+    branch = c1.selectbox("Farmacia del archivo", branches, index=None, placeholder="Elige la farmacia",
+                          key=f"{prefijo}_odoo_branch")
+    archivo = c2.file_uploader("Archivo de Odoo (CSV o Excel)", type=["csv", "xlsx", "xls"],
+                               key=f"{prefijo}_odoo_file")
+    if not archivo or not branch:
+        return
+    try:
+        filas = leer_venta_por_dia(archivo.name, archivo.getvalue(), utils.today_str())
+    except Exception as ex:  # noqa: BLE001 — archivo con otro formato
+        st.error(f"No se pudo leer el archivo: {ex}")
+        return
+    plan = plan_de_carga(filas, incomes, branch)
+    etiquetas = {"nuevo": "🆕 Nuevo", "corrige": "✏️ Corrige", "igual": "✅ Igual", "varios": "⚠️ Varios registros"}
+    st.dataframe(pd.DataFrame([
+        {"Día": utils.fmt_short(p["date"]), "Odoo": utils.money(p["amount"]),
+         "Ya registrado": utils.money(p["antes"]) if p["antes"] is not None else "—",
+         "Qué pasa": etiquetas[p["accion"]]}
+        for p in plan
+    ]), hide_index=True, width="stretch")
+    nuevos = [p for p in plan if p["accion"] == "nuevo"]
+    corrige = [p for p in plan if p["accion"] == "corrige"]
+    varios = [p for p in plan if p["accion"] == "varios"]
+    st.caption(
+        f"{branch}: {len(nuevos)} día(s) nuevo(s) · {len(corrige)} a corregir con el monto de Odoo · "
+        f"total del archivo {utils.money(utils.dsum(p['amount'] for p in plan))}"
+        + (f" · {len(varios)} día(s) con varios registros: no se tocan (corrígelos en el Historial)" if varios else "")
+    )
+    if not nuevos and not corrige:
+        st.info("Todo lo del archivo ya está registrado igual.")
+        return
+    if st.button(f"Guardar {len(nuevos) + len(corrige)} día(s) en {branch}", type="primary",
+                 key=f"{prefijo}_odoo_guardar"):
+        for p in nuevos:
+            db.create_income({"branch": branch, "date": p["date"], "amount": p["amount"], "notes": "Odoo",
+                              "registered_by": utils.current_actor(), "source": "app"})
+        for p in corrige:
+            db.update_income(p["income_id"], {"amount": p["amount"]})
+        st.session_state[msg_key] = (
+            f"Cargado desde Odoo · {branch}: {len(nuevos)} nuevo(s), {len(corrige)} corregido(s)."
+        )
+        st.session_state.pop(f"{prefijo}_odoo_file", None)
+        st.rerun()

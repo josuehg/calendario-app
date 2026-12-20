@@ -1,0 +1,67 @@
+"""Cargar la venta por día desde el archivo de Odoo (Tablero Gerencial)."""
+import pytest
+
+CSV = (
+    '\ufeff"Día";"Tickets";"Unidades";"Venta";"Ticket prom.";"Margen";"Margen %";"% del total"\n'
+    '"Mar 01/12";293;1564;3557,47;12,14;1216,59;40,35;5,01\n'
+    '"Mié 02/12";347;1874;4431,2;12,77;1776,01;47,24;6,25\n'
+    '"Jue 03/12";307;1711;3727,68;12,14;1246,18;39,45;5,25\n'
+    '"Total";947;5149;11716,35;12,3;4238,78;42,3;100\n'
+).encode("utf-8")
+
+
+def test_lee_el_csv_de_odoo():
+    import ventas
+    filas = ventas.leer_venta_por_dia("Venta del mes.csv", CSV, "2026-12-20")
+    assert filas == [
+        {"date": "2026-12-01", "amount": 3557.47},
+        {"date": "2026-12-02", "amount": 4431.2},
+        {"date": "2026-12-03", "amount": 3727.68},
+    ]
+
+
+def test_dias_sin_anio_que_aun_no_llegan_son_del_anio_pasado_y_futuros_no():
+    import ventas
+    filas = ventas.leer_venta_por_dia("v.csv", CSV, "2027-01-05")
+    assert filas[0]["date"] == "2026-12-01"
+    assert ventas.leer_venta_por_dia("v.csv", CSV, "2026-12-02")[-1]["date"] == "2026-12-02"
+
+
+def test_lee_excel(tmp_path):
+    import pandas as pd
+
+    import ventas
+    ruta = tmp_path / "v.xlsx"
+    pd.DataFrame({"Día": ["Mar 01/12", "Total"], "Venta": [3557.47, 3557.47],
+                  "Venta sin IGV": [3014.8, 3014.8]}).to_excel(ruta, index=False)
+    assert ventas.leer_venta_por_dia("v.xlsx", ruta.read_bytes(), "2026-12-20") == [
+        {"date": "2026-12-01", "amount": 3557.47}]
+
+
+def test_otro_archivo_avisa():
+    import ventas
+    with pytest.raises(ValueError):
+        ventas.leer_venta_por_dia("x.csv", b"a;b\n1;2\n", "2026-12-20")
+
+
+def test_plan_nuevo_corrige_igual_varios():
+    import ventas
+    incomes = [
+        {"id": "a", "branch": "ZOLEZZI A", "date": "2026-12-02", "amount": 4000.0},
+        {"id": "b", "branch": "ZOLEZZI A", "date": "2026-12-03", "amount": 3727.68},
+        {"id": "c", "branch": "ZOLEZZI A", "date": "2026-12-04", "amount": 1.0},
+        {"id": "d", "branch": "ZOLEZZI A", "date": "2026-12-04", "amount": 2.0},
+        {"id": "e", "branch": "COLON", "date": "2026-12-01", "amount": 9.0},
+    ]
+    filas = [{"date": f"2026-12-0{d}", "amount": 3727.68} for d in (1, 2, 3, 4)]
+    plan = ventas.plan_de_carga(filas, incomes, "ZOLEZZI A")
+    assert [p["accion"] for p in plan] == ["nuevo", "corrige", "igual", "varios"]
+    assert plan[1]["income_id"] == "a"
+
+
+def test_pagina_ingresos_carga_el_archivo(run_view, db):
+    from streamlit.testing.v1 import AppTest  # noqa: F401
+    db.create_income({"branch": "Sucursal 1", "date": "2026-12-02", "amount": 4000.0})
+    at = run_view("views/10_Ingresos.py", role="admin")
+    assert not at.exception
+    assert any("Cargar desde Odoo" in e.label for e in at.expander)
