@@ -297,7 +297,7 @@ if _fila:
     _dias_txt = round(_fila["ventas"] / _proy["venta_dia"]) if _proy["venta_dia"] else 0
     mi3.caption(
         (f"Según ⭐ {_plan_nom}. " if _plan_nom else "Sin plan activo: solo lo registrado. ")
-        + f"Ventas {utils.money(_fila['ventas'])} ({utils.money(_proy['venta_dia'])} × {_dias_txt} días)"
+        + f"Ventas {utils.money(_fila['ventas'])} ({utils.money(_proy['venta_dia'])} por día, promedio hasta ayer, × {_dias_txt} días)"
         + (f" + fijos {utils.money(_fila['fijos'])}" if _fila["fijos"] else "")
         + (f" + inversiones {utils.money(_fila['inversiones'])}" if _fila["inversiones"] > 0 else "")
         + f" − proveedores {utils.money(_fila['proveedores'])}"

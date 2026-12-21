@@ -1,5 +1,5 @@
 """Simulador de crédito: cancelar deudas informales con un crédito."""
-from datetime import date
+from datetime import date, timedelta
 
 from tests.conftest import click
 
@@ -126,8 +126,8 @@ def test_pagina_explica_arranque_y_hasta_cuando_alcanza(run_view, db):
 def test_boton_carga_datos_del_sistema(run_view, db):
     db.create_debt({"creditor": "Sra China", "debt_type": "informal", "principal": 30000.0, "balance": 30000.0,
                     "monthly_payment": 3000.0, "active": True})
-    hoy = date.today().isoformat()
-    db.create_income({"branch": "Sucursal 1", "date": hoy, "amount": 6500.0})
+    ayer = (date.today() - timedelta(days=1)).isoformat()  # la venta de hoy aún no cuenta
+    db.create_income({"branch": "Sucursal 1", "date": ayer, "amount": 6500.0})
     at = run_view(VIEW, role="admin")
     venta = next(n for n in at.number_input if n.key == "sim_venta")
     assert venta.value == 6500.0
@@ -332,7 +332,14 @@ def test_venta_promedio_del_mes_actual(db):
     assert utils.current_month_daily_sales(oct_ + nov, "2026-11-11") == (7000.0, 10, "mes")
     # A principio de mes (menos de 7 días), usa los últimos 30 días.
     prom, dias, base = utils.current_month_daily_sales(oct_ + nov[:3], "2026-11-03")
-    assert (prom, dias, base) == (6333.33, 9, "ultimos")
+    assert (prom, dias, base) == (6250.0, 8, "ultimos")
+
+
+def test_venta_promedio_no_cuenta_hoy(db):
+    import utils
+    dic = [{"date": f"2026-12-{d:02d}", "amount": 7000.0} for d in range(1, 20)]
+    hoy_a_medias = [{"date": "2026-12-20", "amount": 1000.0}]
+    assert utils.current_month_daily_sales(dic + hoy_a_medias, "2026-12-20") == (7000.0, 19, "mes")
 
 
 def test_estado_de_deuda_hoy(db):

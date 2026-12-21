@@ -190,7 +190,7 @@ caja_hoy = s2.number_input(
 )
 venta_dia = s3.number_input(
     "Venta por día (S/)", min_value=0.0, step=100.0, format="%.0f", key="sim_venta",
-    help="Promedio por día de tus ventas registradas en el mes actual (solo los días con registro). "
+    help="Promedio por día de tus ventas registradas en el mes actual, hasta ayer (solo los días con registro; hoy no cuenta porque aún no cierra). "
          "Con menos de 7 días registrados en el mes, usa los últimos 30 días.",
 )
 compras_mes = s4.number_input(
