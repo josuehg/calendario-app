@@ -168,6 +168,9 @@ with tab_todas:
             monto = c1.number_input("Monto (S/)", min_value=0.0, step=0.01, format="%.2f",
                                     value=float(mng["monto"]), key="lt_monto")
             venc = c2.date_input("Vencimiento", value=date.fromisoformat(mng["fecha_vencimiento"]), key="lt_venc")
+            if de_canje and utils.letra_venc_antes_de_facturas(venc, canje_invs.get(mng.get("canje_id"), [])):
+                st.warning("⚠️ Esta letra vence antes de la fecha de sus facturas. "
+                           "Revisa el año del vencimiento (¿es del año siguiente?).")
             data = {"numero": numero.strip() or None, "monto": utils.round2(monto),
                     "fecha_vencimiento": venc.isoformat()}
             if not de_canje:
@@ -317,6 +320,12 @@ with tab_canje:
             if st.button("Revisar y confirmar canje", type="primary"):
                 if any(not l["fecha_vencimiento"] or not l["monto"] or l["monto"] <= 0 for l in letras_data):
                     st.error("Cada letra necesita un monto mayor a 0 y una fecha de vencimiento.")
+                elif any(utils.letra_venc_antes_de_facturas(l["fecha_vencimiento"], selected_invoices)
+                         for l in letras_data):
+                    malas = [l["numero"] or f"letra {n + 1}" for n, l in enumerate(letras_data)
+                             if utils.letra_venc_antes_de_facturas(l["fecha_vencimiento"], selected_invoices)]
+                    st.error(f"⚠️ {', '.join(malas)}: vence antes de la fecha de las facturas. "
+                             "Revisa el año del vencimiento (¿es del año siguiente?).")
                 else:
                     st.session_state.pop("_letra_manage", None)
                     st.session_state["_canje_pending"] = {

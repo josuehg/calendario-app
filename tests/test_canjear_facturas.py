@@ -134,3 +134,39 @@ def test_confirmar_canje_limpia_seleccion_para_el_siguiente(run_view, db):
     assert at.session_state["canje_selected_ids"] == []
     ms = next(m for m in at.multiselect if m.key == "canje_multiselect")
     assert ms.value == []
+
+
+def test_utils_letra_venc_antes_de_facturas():
+    import utils
+    invs = [{"issue_date": "2026-10-12"}, {"issue_date": "2026-10-15"}]
+    assert utils.letra_venc_antes_de_facturas("2026-01-09", invs)       # año mal puesto
+    assert not utils.letra_venc_antes_de_facturas("2027-01-09", invs)
+    assert not utils.letra_venc_antes_de_facturas("2027-01-09", [])
+
+
+def test_canje_bloquea_letra_con_anio_equivocado(run_view, db):
+    """Regresión: letras de un canje de octubre-2026 guardadas con vencimiento
+    09/01/2026 (en vez de 2027) quedaban como vencidas hace un año."""
+    from datetime import date
+    _seed_pendientes(db)
+    at = run_view(VIEW, role="admin")
+    ms = next(m for m in at.multiselect if m.key == "canje_multiselect")
+    _select(at, [next(l for l in ms.options if "F-1" in l)])
+    lid = at.session_state["canje_letra_ids"][0]
+    next(d for d in at.date_input if d.key == f"fecha_{lid}").set_value(date(2026, 1, 9)).run()
+    click(at, "Revisar y confirmar canje")
+    assert any("Revisa el año" in e.value for e in at.error)
+    assert not at.session_state["_canje_pending"] if "_canje_pending" in at.session_state else True  # no pasa a confirmar
+
+
+def test_canje_acepta_fecha_correcta(run_view, db):
+    from datetime import date
+    _seed_pendientes(db)
+    at = run_view(VIEW, role="admin")
+    ms = next(m for m in at.multiselect if m.key == "canje_multiselect")
+    _select(at, [next(l for l in ms.options if "F-1" in l)])
+    lid = at.session_state["canje_letra_ids"][0]
+    next(d for d in at.date_input if d.key == f"fecha_{lid}").set_value(date(2027, 1, 9)).run()
+    click(at, "Revisar y confirmar canje")
+    assert not any("Revisa el año" in e.value for e in at.error)
+    assert at.session_state["_canje_pending"]

@@ -1736,3 +1736,13 @@ def income_indicators(incomes, branches, start, end):
         "variacion": _variacion(total, total_prev),
         "por_sucursal": filas,
     }
+
+
+def letra_venc_antes_de_facturas(fecha_venc, invoices) -> bool:
+    """True si la letra vence antes de que se emitiera la factura más antigua del
+    canje: imposible, casi siempre es el año mal puesto (ej. 09/01/2026 en vez de
+    09/01/2027, porque el selector de fecha arranca en el año actual)."""
+    fechas = [str(i.get("issue_date"))[:10] for i in invoices if i.get("issue_date")]
+    if not fecha_venc or not fechas:
+        return False
+    return str(fecha_venc)[:10] < min(fechas)
